@@ -89,7 +89,7 @@ section, .sheet { background: var(--card); border: 1px solid var(--line); border
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1rem; }
 .kpi { padding: 1rem 1.25rem 1.125rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); min-width: 0; } .kpi p { color: var(--soft); font-size: .875rem; margin-top: .75rem; } .kpi strong { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .5rem; font-size: 1.625rem; line-height: 1.3; font-weight: 600; letter-spacing: -.025em; } .kpi small { font-size: .8125rem; color: var(--soft); }
 .tile { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 8px; background: var(--tint-bg, var(--sunk)); color: var(--tint, var(--soft)); flex: none; }
-.k-sales { --tint: var(--sales); --tint-bg: var(--sales-bg); } .k-purchase { --tint: var(--purchase); --tint-bg: var(--purchase-bg); } .k-work { --tint: var(--work); --tint-bg: var(--work-bg); } .k-money { --tint: var(--money); --tint-bg: var(--money-bg); } .k-people { --tint: var(--people); --tint-bg: var(--people-bg); } .k-stock { --tint: var(--stock); --tint-bg: var(--stock-bg); }
+.k-sales { --tint: var(--sales); --tint-bg: var(--sales-bg); } .k-purchase { --tint: var(--purchase); --tint-bg: var(--purchase-bg); } .k-work { --tint: var(--work); --tint-bg: var(--work-bg); } .k-money { --tint: var(--money); --tint-bg: var(--money-bg); } .k-people { --tint: var(--people); --tint-bg: var(--people-bg); } .k-contact, .k-team { --tint: var(--people); --tint-bg: var(--people-bg); } .k-stock { --tint: var(--stock); --tint-bg: var(--stock-bg); }
 
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: .875rem; }
@@ -177,3 +177,9 @@ dialog.palette { width: min(36rem, calc(100vw - 2rem)); margin: 12vh auto auto; 
 .tools { display: flex; flex-wrap: wrap; gap: .5rem; }
 @media (max-width: 40rem) { .piece, .piece.with-batch { grid-template-columns: 1fr 1fr; padding-bottom: .75rem; border-bottom: 1px solid var(--line); } .piece > span { grid-column: 1 / -1; } .piece:not(.with-batch) { grid-template-columns: minmax(0, 1fr) 6rem; } .piece:not(.with-batch) > span { grid-column: auto; } .top .lang { padding: 0 .625rem; } }
 .login-top { display: flex; justify-content: space-between; align-items: center; } .login-form > .login-top { max-width: none; }
+
+/* Record forms */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; } .form-grid > .wide { grid-column: 1 / -1; } .form-grid .check { align-self: end; min-height: 2.375rem; } .field small { color: var(--soft); font-weight: 400; }
+.recipe-line { display: grid; grid-template-columns: minmax(0, 1fr) 7rem 3rem auto; gap: .75rem; align-items: end; } .recipe-line > span { align-self: center; padding-top: 1.25rem; color: var(--soft); font-size: .875rem; }
+.archived td:first-child { opacity: .6; }
+@media (max-width: 40rem) { .recipe-line { grid-template-columns: 7rem 1fr auto; } .recipe-line > :first-child { grid-column: 1 / -1; } }

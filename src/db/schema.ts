@@ -45,6 +45,9 @@ export const users = pgTable("users", {
   role: role().notNull(),
   failedLogins: integer("failed_logins").notNull().default(0),
   lockedUntil: at("locked_until"),
+  active: boolean().notNull().default(true),
+  /** Sessions started before this moment are no longer valid. */
+  passwordChangedAt: at("password_changed_at"),
 });
 
 export const parties = pgTable("parties", {
@@ -59,6 +62,8 @@ export const parties = pgTable("parties", {
   chargesVat: boolean("charges_vat").notNull().default(true),
   /** Suppliers only: days from order to delivery. */
   leadDays: integer("lead_days").notNull().default(3),
+  /** Archived records stay in every old document but can no longer be chosen. */
+  active: boolean().notNull().default(true),
 });
 
 export const items = pgTable("items", {
@@ -78,6 +83,7 @@ export const items = pgTable("items", {
   reorderLevel: integer("reorder_level").notNull().default(0),
   qtyOnHand: integer("qty_on_hand").notNull().default(0),
   stockValue: money("stock_value").notNull().default(0),
+  active: boolean().notNull().default(true),
 }, (t) => [
   check("stock_never_negative", sql`${t.qtyOnHand} >= 0 and ${t.stockValue} >= 0`),
   check("no_value_without_stock", sql`${t.qtyOnHand} > 0 or ${t.stockValue} = 0`),
@@ -326,6 +332,8 @@ export const employees = pgTable("employees", {
   department: text().notNull(),
   salary: money("salary").notNull(),
   joinedOn: date("joined_on").notNull(),
+  /** The last working day, once it is known. */
+  leftOn: date("left_on"),
 });
 
 export const leaveRequests = pgTable("leave_requests", {

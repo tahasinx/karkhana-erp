@@ -11,6 +11,7 @@ export async function createWork(ctx: Ctx, input: { productId: number; qty: numb
   const bom = await ctx.tx.select().from(bomLines).where(eq(bomLines.productId, input.productId));
   if (!bom.length) throw new RuleError("Choose an item that has a bill of materials.");
   const [product] = await ctx.tx.select().from(items).where(eq(items.id, input.productId));
+  if (!product!.active) throw new RuleError("This item is archived. Restore it first.");
   const site = await factory(ctx);
   const no = await nextNo(ctx, "WO");
   const [wo] = await ctx.tx.insert(workOrders).values({ no, ...input, warehouseId: site.id, dueOn: shiftDate(isoDate(ctx.at), product!.makeDays), createdBy: ctx.user.id, createdAt: ctx.at }).returning();

@@ -8,10 +8,12 @@ import { parseTaka } from "@/lib/format";
 import { isLocale, k, toLatin } from "@/lib/i18n";
 import { asMessage, m, type Message, type Text } from "@/lib/i18n/message";
 import { LANGUAGE_COOKIE } from "@/lib/i18n/server";
-import type { User } from "@/lib/permissions";
+import type { Role, User } from "@/lib/permissions";
+import { UNITS } from "@/lib/units";
 import { currentUser, endSession, startSession } from "@/lib/session";
 import { signIn } from "@/services/auth";
 import { transact, type Ctx } from "@/services/context";
+import * as records from "@/services/records";
 import { findDocuments } from "@/services/queries";
 import * as money from "@/services/money";
 import * as people from "@/services/people";
@@ -64,6 +66,12 @@ const STEPS = {
   approveLeave: [(c: Ctx, n: number) => people.decideLeave(c, n, "approved"), k("Leave approved.")],
   rejectLeave: [(c: Ctx, n: number) => people.decideLeave(c, n, "rejected"), k("Leave rejected.")],
   payPayroll: [people.payPayroll, k("Salaries paid.")],
+  archiveItem: [(c: Ctx, n: number) => records.setItemActive(c, n, false), k("Item archived.")],
+  restoreItem: [(c: Ctx, n: number) => records.setItemActive(c, n, true), k("Item restored.")],
+  archiveContact: [(c: Ctx, n: number) => records.setContactActive(c, n, false), k("Contact archived.")],
+  restoreContact: [(c: Ctx, n: number) => records.setContactActive(c, n, true), k("Contact restored.")],
+  blockUser: [(c: Ctx, n: number) => records.setUserActive(c, n, false), k("Access removed.")],
+  unblockUser: [(c: Ctx, n: number) => records.setUserActive(c, n, true), k("Access given.")],
 } as const;
 export type Step = keyof typeof STEPS;
 
@@ -222,4 +230,91 @@ export async function logout() {
 export async function search(text: string) {
   const user = await currentUser();
   return findDocuments(user, z.string().trim().max(60).parse(text));
+}
+
+const name = z.string().trim().min(2, k("Enter a name.")).max(80);
+const label = z.string().trim().min(2, k("Fill in every field.")).max(80);
+const days = z.preprocess(digits, z.coerce.number(k("Enter a number of days.")).int(k("Enter a number of days.")).min(0, k("Enter a number of days.")).max(365, k("Enter a number of days.")));
+const existing = (form: FormData) => (form.get("id") ? id.parse(form.get("id")) : null);
+const orZero = (v: FormDataEntryValue | null) => amount.parse(v || "0");
+const newPassword = z.string().max(200);
+const role = z.enum(["admin", "sales", "purchasing", "production", "accounts", "hr"] satisfies Role[]);
+
+/** Saves a record. A new one opens on its own page, an edited one stays where it is. */
+async function save(form: FormData, work: (user: User, id: number | null) => Promise<{ id: number }>, page: string) {
+  let to = "";
+  const state = await run(async (user) => {
+    const known = existing(form);
+    const row = await work(user, known);
+    if (!known) to = `${page}/${row.id}`;
+    return "Saved.";
+  });
+  if (to) redirect(to);
+  return state;
+}
+
+export async function saveContact(_: State, form: FormData) {
+  return save(form, (user, known) => {
+    const input = {
+      kind: z.enum(["customer", "supplier"]).parse(form.get("kind")), name: name.parse(form.get("name")), phone: label.parse(form.get("phone")), city: label.parse(form.get("city")),
+      currency: z.string().length(3, k("Choose a currency.")).parse(form.get("currency")), termsDays: days.parse(form.get("terms")), leadDays: days.parse(form.get("lead") ?? "3"), chargesVat: form.get("vat") === "on",
+    };
+    return transact(user, (c) => records.saveContact(c, known, input));
+  }, "/contacts");
+}
+
+export async function saveItem(_: State, form: FormData) {
+  return save(form, (user, known) => {
+    const vatRate = orZero(form.get("vat"));
+    if (vatRate > 10_000) throw new RuleError("Enter a VAT rate between 0 and 100.");
+    const input = {
+      sku: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9-]{1,23}$/, k("Codes use letters, digits and dashes, such as RIM-26.")).parse(form.get("sku")),
+      name: name.parse(form.get("name")), kind: z.enum(["raw", "component", "finished"]).parse(form.get("kind")), uom: z.enum(UNITS).parse(form.get("uom")), vatRate,
+      reorderLevel: whole.refine((v) => v >= 0, k("Quantities cannot be negative.")).parse(form.get("reorder") || "0"),
+      salePrice: orZero(form.get("sale")), buyPrice: orZero(form.get("buy")), labourCost: orZero(form.get("labour")), makeDays: days.parse(form.get("days") ?? "1"),
+      supplierId: form.get("supplier") ? id.parse(form.get("supplier")) : null,
+    };
+    return transact(user, (c) => records.saveItem(c, known, input));
+  }, "/stock");
+}
+
+export async function saveRecipe(_: State, form: FormData) {
+  return run(async (user) => {
+    const amounts = form.getAll("qty");
+    const lines = form.getAll("part").map((part, i) => ({ componentId: z.coerce.number().int().positive(k("Choose an item on every line.")).parse(part), qty: qty.parse(amounts[i]) }));
+    await transact(user, (c) => records.saveRecipe(c, id.parse(form.get("id")), lines));
+    return "Recipe saved.";
+  });
+}
+
+export async function saveEmployee(_: State, form: FormData) {
+  return save(form, (user, known) => {
+    const input = {
+      name: name.parse(form.get("name")), title: label.parse(form.get("title")), department: label.parse(form.get("department")),
+      salary: amount.parse(form.get("salary")), joinedOn: day.parse(form.get("joined")), leftOn: form.get("left") ? day.parse(form.get("left")) : null,
+    };
+    return transact(user, (c) => records.saveEmployee(c, known, input));
+  }, "/people");
+}
+
+export async function addUser(_: State, form: FormData) {
+  return run(async (user) => {
+    const input = { name: name.parse(form.get("name")), email: z.email(k("Enter a valid email address.")).max(200).parse(String(form.get("email")).trim()), role: role.parse(form.get("role")), password: newPassword.parse(form.get("password")) };
+    return m("{name} can now sign in.", { name: (await transact(user, (c) => records.addUser(c, input))).name });
+  });
+}
+export async function changeUser(_: State, form: FormData) {
+  return run(async (user) => {
+    await transact(user, (c) => records.changeUser(c, id.parse(form.get("id")), { role: role.parse(form.get("role")), password: newPassword.parse(form.get("password") ?? "") }));
+    return "Saved.";
+  });
+}
+export async function changePassword(_: State, form: FormData) {
+  return run(async (user) => {
+    if (form.get("next") !== form.get("again")) throw new RuleError("The two new passwords are not the same.");
+    await transact(user, (c) => records.changeOwnPassword(c, newPassword.parse(form.get("current")), newPassword.parse(form.get("next"))));
+    // The change ended every session, this one included, so start a fresh one here.
+    await startSession(user.id);
+    return "Password changed. Other devices are signed out.";
+  });
 }

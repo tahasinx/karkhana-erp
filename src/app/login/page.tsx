@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Mark } from "@/components/icons";
 import { LoginForm } from "@/components/login-form";
-import { DEMO_PASSWORD, DEMO_USERS } from "@/db/demo";
+import { DEMO_PASSWORD, DEMO_USERS } from "@/db/demo-accounts";
 import { LanguageButton } from "@/components/i18n";
 import { getI18n, pageTitle } from "@/lib/i18n/server";
 import { findUser } from "@/lib/session";

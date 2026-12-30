@@ -12,12 +12,12 @@ import { factory, issue, receive, sum, warehouse } from "./stock";
 export async function createPurchase(ctx: Ctx, input: { supplierId: number; lines: OrderLine[]; warehouseId?: number; expectedOn?: string }) {
   require(ctx, "purchasing.write");
   checkLines(input.lines);
-  const [supplier] = await ctx.tx.select().from(parties).where(and(eq(parties.id, input.supplierId), eq(parties.kind, "supplier")));
+  const [supplier] = await ctx.tx.select().from(parties).where(and(eq(parties.id, input.supplierId), eq(parties.kind, "supplier"), eq(parties.active, true)));
   if (!supplier) throw new RuleError("Choose a supplier.");
   const today = isoDate(ctx.at);
   if (input.expectedOn && input.expectedOn < today) throw new RuleError("The arrival date cannot be in the past.");
   const buyable = await ctx.tx.select({ id: items.id }).from(items)
-    .where(and(inArray(items.id, input.lines.map((l) => l.itemId)), ne(items.kind, "finished")));
+    .where(and(inArray(items.id, input.lines.map((l) => l.itemId)), ne(items.kind, "finished"), eq(items.active, true)));
   if (buyable.length !== input.lines.length) throw new RuleError("Finished products are made here, not bought.");
   const to = input.warehouseId ? await warehouse(ctx, input.warehouseId) : await factory(ctx);
   const lines = await withVat(ctx, input.lines, supplier.chargesVat);

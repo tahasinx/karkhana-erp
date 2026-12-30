@@ -1,15 +1,15 @@
 "use client";
-import { BadgeCheck, Ban, Banknote, CircleCheck, CirclePlay, ClipboardList, PackageCheck, Plus, Trash2, TriangleAlert, Truck, Undo2, type LucideIcon } from "lucide-react";
-import { useActionState, useState, type ReactNode } from "react";
+import { Archive, ArchiveRestore, BadgeCheck, Ban, Banknote, CircleCheck, CirclePlay, ClipboardList, PackageCheck, Plus, Trash2, TriangleAlert, Truck, Undo2, type LucideIcon } from "lucide-react";
+import { startTransition, useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { createOrder, step, type State, type Step } from "@/app/actions";
 import { parseTaka } from "@/lib/format";
 import { toLatin } from "@/lib/i18n";
 import { fromBase } from "@/lib/money";
 import { useI18n } from "./i18n";
 
-type Action = (state: State, form: FormData) => Promise<State>;
+export type Action = (state: State, form: FormData) => Promise<State>;
 
-function Outcome({ state }: { state: State }) {
+export function Outcome({ state }: { state: State }) {
   const { t } = useI18n();
   if (state.error) return <p role="alert" className="error"><TriangleAlert size={16} aria-hidden />{t(state.error)}</p>;
   if (state.done) return <p role="status" className="done"><CircleCheck size={16} aria-hidden />{t(state.done)}</p>;
@@ -19,6 +19,7 @@ function Outcome({ state }: { state: State }) {
 const STEP_ICON: Record<Step, LucideIcon> = {
   confirmSale: BadgeCheck, cancelSale: Ban, planSale: ClipboardList, closeSale: PackageCheck, approvePurchase: BadgeCheck, cancelPurchase: Ban,
   closePurchase: PackageCheck, releaseWork: CirclePlay, completeWork: CircleCheck, cancelWork: Ban, approveLeave: BadgeCheck, rejectLeave: Ban, payPayroll: Banknote,
+  archiveItem: Archive, restoreItem: ArchiveRestore, archiveContact: Archive, restoreContact: ArchiveRestore, blockUser: Ban, unblockUser: CircleCheck,
 };
 
 export function StepButton({ name, id, label, quiet }: { name: Step; id: number; label: string; quiet?: boolean }) {
@@ -33,11 +34,17 @@ export function StepButton({ name, id, label, quiet }: { name: Step; id: number;
   );
 }
 
-export function ActionForm({ action, label, children, className = "stack" }: { action: Action; label: string; children: ReactNode; className?: string }) {
+/**
+ * React empties a form after its action runs, even when the answer is an error. Submitting by hand keeps
+ * what was typed, and clears the form only after a success. Forms that edit a record always keep their values.
+ */
+export function ActionForm({ action, label, children, className = "stack", keep }: { action: Action; label: string; children: ReactNode; className?: string; keep?: boolean }) {
   const [state, act, busy] = useActionState(action, {});
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => { if (state.done && !keep) form.current?.reset(); }, [state, keep]);
   return (
-    <form action={act}>
-      <div className={className}>{children}<div><button disabled={busy}>{label}</button></div></div>
+    <form ref={form} action={act} onSubmit={(e) => { e.preventDefault(); const data = new FormData(e.currentTarget); startTransition(() => act(data)); }}>
+      <div className={className}>{children}<div className="wide"><button disabled={busy}>{label}</button></div></div>
       <Outcome state={state} />
     </form>
   );

@@ -55,7 +55,7 @@ export default async function Sale({ params }: { params: Promise<{ id: string }>
             {o.status !== "cancelled" && <Steps names={[t("Drafted"), t("Confirmed"), t("Planned"), t("Delivered")]} done={o.status === "delivered" ? 4 : o.status === "draft" ? 1 : o.plannedAt ? 3 : 2} />}
             {active && o.readyOn && o.readyOn > o.dueDate && <p className="warn"><TriangleAlert size={16} aria-hidden />{t("The promise is at risk. Planning expects the goods on {ready}, after the promised {due}.", { ready: { date: o.readyOn }, due: { date: o.dueDate } })}</p>}
             <dl className="facts">
-              <div><dt>{t("Customer")}</dt><dd>{customer.name}</dd><dd className="muted small">{customer.city}, {customer.phone}</dd></div>
+              <div><dt>{t("Customer")}</dt><dd><Link href={`/contacts/${customer.id}`}>{customer.name}</Link></dd><dd className="muted small">{customer.city}, {customer.phone}</dd></div>
               <div><dt>{t("Ordered")}</dt><dd>{date(o.createdAt)}</dd></div>
               <div><dt>{t("Promised")}</dt><dd>{date(o.dueDate)}</dd></div>
               {active && o.readyOn && <div><dt>{t("Can be ready")}</dt><dd>{date(o.readyOn)}</dd></div>}

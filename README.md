@@ -27,6 +27,7 @@ A good five-minute tour: open an unplanned order from the **Dashboard**, plan it
 | Stock | Several warehouses and transfers, batches with expiry dates, moving average cost, reorder levels |
 | Money | Double-entry ledger, VAT returns, foreign currencies with exchange differences, part payments, CSV export |
 | People | Employees, leave, monthly payroll with unpaid leave deducted |
+| Records | Contacts, items, recipes, employees and users, with archiving instead of deletion and a history of every change |
 | Control | Six roles, append-only activity record, seven checks of the books against the documents |
 | Interface | English and Bangla, light and dark, phone layouts, search across every document with Ctrl K |
 
@@ -51,6 +52,7 @@ Decisions worth knowing about:
 - **Every batch can be traced both ways**, from a supplier's paint tin to the customer who received the bicycle.
 - **Foreign invoices keep two amounts:** what the customer owes, and what was booked in taka. The difference on payment goes to its own account.
 - **Messages are data.** Errors, the activity log and journal memos are stored as a sentence plus raw values, then written out in the reader's language. A test fails if any sentence lacks a Bangla translation.
+- **Records are archived, never deleted**, and only when nothing open depends on them. An item's unit is fixed once it has been used, because changing it would rewrite the meaning of past quantities.
 - **Safe under concurrency.** Every status change is a conditional update, so a double click delivers once. Stock rows are locked in id order, so parallel jobs cannot deadlock or oversell.
 - **Permissions live in the services.** Hiding a button is a courtesy; the service refuses the call either way.
 - **The demo data is not faked.** The seed runs ten weeks of business through the same services the app uses, which is why the books agree.
@@ -74,7 +76,7 @@ npm run build && npm run test:e2e                    # needs the demo data and D
 
 ## Limits
 
-One company per installation, with taka as the base currency. Customers, suppliers and items come from the seed; there are no screens to edit them yet. Production happens in one factory warehouse. VAT is a single rate per item, and the VAT page is a working summary, not an official tax form. Open foreign balances are not revalued at month end.
+One company per installation, with taka as the base currency. Production happens in one factory warehouse. VAT is a single rate per item, and the VAT page is a working summary, not an official tax form. Open foreign balances are not revalued at month end.
 
 ## License
 

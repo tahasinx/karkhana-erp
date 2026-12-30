@@ -41,7 +41,7 @@ export default async function Purchase({ params }: { params: Promise<{ id: strin
             <div className="sheet-top"><DocTitle kind="purchase" type={t("Purchase order")} no={p.no} /><Status value={p.status === "draft" ? "pending" : p.status === "approved" && seen > 0 ? "partlyReceived" : p.status} as={p.status === "draft" ? t("Needs approval") : undefined} /></div>
             {p.status !== "cancelled" && <Steps names={[t("Created"), t("Approved"), t("Received")]} done={{ draft: 1, approved: 2, received: 3 }[p.status]} />}
             <dl className="facts">
-              <div><dt>{t("Supplier")}</dt><dd>{supplier.name}</dd><dd className="muted small">{supplier.city}, {supplier.phone}</dd></div>
+              <div><dt>{t("Supplier")}</dt><dd><Link href={`/contacts/${supplier.id}`}>{supplier.name}</Link></dd><dd className="muted small">{supplier.city}, {supplier.phone}</dd></div>
               <div><dt>{t("Created")}</dt><dd>{date(p.createdAt)}</dd><dd className="muted small">{by}</dd></div>
               <div><dt>{t("Expected arrival")}</dt><dd className={live && p.expectedOn < today ? "alert" : undefined}>{date(p.expectedOn)}</dd></div>
               <div><dt>{t("Deliver to")}</dt><dd>{site.name}</dd></div>
@@ -61,7 +61,7 @@ export default async function Purchase({ params }: { params: Promise<{ id: strin
             </div>
             {live && can(user, "purchasing.write") && (
               <details style={{ marginTop: ".5rem" }}><summary><CalendarClock size={16} aria-hidden />{t("Change the arrival date")}</summary>
-                <ActionForm action={reschedule} label={t("Save date")} className="row"><input type="hidden" name="id" value={id} /><label className="field"><span>{t("Expected arrival")}</span><input type="date" name="expected" required min={today} defaultValue={p.expectedOn} /></label></ActionForm>
+                <ActionForm action={reschedule} label={t("Save date")} className="row" keep><input type="hidden" name="id" value={id} /><label className="field"><span>{t("Expected arrival")}</span><input type="date" name="expected" required min={today} defaultValue={p.expectedOn} /></label></ActionForm>
               </details>
             )}
           </article>

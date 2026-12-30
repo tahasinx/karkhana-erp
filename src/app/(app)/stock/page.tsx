@@ -21,7 +21,7 @@ export default async function Stock() {
   const db = getDb();
   const today = isoDate(new Date());
   const [all, sites, levels, expiring] = await Promise.all([
-    db.select().from(items).orderBy(asc(items.name)), db.select().from(warehouses).orderBy(desc(warehouses.isFactory), asc(warehouses.name)), stockByWarehouse(today),
+    db.select().from(items).orderBy(desc(items.active), asc(items.name)), db.select().from(warehouses).orderBy(desc(warehouses.isFactory), asc(warehouses.name)), stockByWarehouse(today),
     db.select({ id: lots.id, no: lots.no, item: items.name, uom: items.uom, expiresOn: lots.expiresOn, qty: sql<number>`sum(${stockLevels.qty})` }).from(lots)
       .innerJoin(items, eq(items.id, lots.itemId)).innerJoin(stockLevels, eq(stockLevels.lotId, lots.id)).where(and(gt(stockLevels.qty, 0), sql`${lots.expiresOn} < ${shiftDate(today, 30)}`)).groupBy(lots.id, items.id).orderBy(asc(lots.expiresOn)),
   ]);
@@ -29,7 +29,7 @@ export default async function Stock() {
   const at = (itemId: number, siteId: number) => levels.find((l) => l.itemId === itemId && l.warehouseId === siteId)?.qty ?? 0;
   return (
     <>
-      <Head title={t("Stock")}>{t("Open an item to see its batches and every movement behind its number.")}</Head>
+      <Head title={t("Stock")} action={can(user, "items.write") && <Link className="btn" href="/stock/new"><Plus size={16} aria-hidden />{t("New item")}</Link>}>{t("Open an item to see its batches and every movement behind its number.")}</Head>
       {(can(user, "stock.move") || can(user, "stock.setup")) && (
         <section id="move">
           {can(user, "stock.move") && sites.length > 1 && <details><summary><ArrowRightLeft size={16} aria-hidden />{t("Move stock between warehouses")}</summary>
@@ -53,8 +53,8 @@ export default async function Stock() {
         <section key={kind}><h2>{t(title)}</h2><div className="scroll framed"><table>
           <thead><tr><th>{t("Item")}</th>{sites.map((s) => <th key={s.id} className="num">{s.name}</th>)}<th className="num">{t("All stock")}</th><th>{t("Level")}</th><th className="num">{t("Reorder below")}</th>{values && <th className="num">{t("Value at cost")}</th>}</tr></thead>
           <tbody>{all.filter((i) => i.kind === kind).map((i) => (
-            <tr key={i.id}><td><Link href={`/stock/${i.id}`}>{i.name}</Link><small>{i.sku}</small></td>{sites.map((s) => <td key={s.id} className="num muted">{n(at(i.id, s.id))}</td>)}
-              <td className={`num ${i.qtyOnHand < i.reorderLevel ? "alert" : ""}`}>{n(i.qtyOnHand)} {t(i.uom)}</td><td><Status value={i.qtyOnHand < i.reorderLevel ? "low" : "ok"} /></td>
+            <tr key={i.id} className={i.active ? undefined : "archived"}><td><Link href={`/stock/${i.id}`}>{i.name}</Link><small>{i.sku}</small></td>{sites.map((s) => <td key={s.id} className="num muted">{n(at(i.id, s.id))}</td>)}
+              <td className={`num ${i.qtyOnHand < i.reorderLevel ? "alert" : ""}`}>{n(i.qtyOnHand)} {t(i.uom)}</td><td><Status value={!i.active ? "archived" : i.qtyOnHand < i.reorderLevel ? "low" : "ok"} /></td>
               <td className="num muted">{n(i.reorderLevel)}</td>{values && <td className="num">{cash(i.stockValue)}</td>}</tr>
           ))}</tbody>
         </table></div></section>

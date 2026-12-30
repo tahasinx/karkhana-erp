@@ -1,5 +1,6 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { Plus } from "lucide-react";
+import Link from "next/link";
 import { requestLeave, runPayroll } from "@/app/actions";
 import { ActionForm, StepButton } from "@/components/forms";
 import { Empty, Head, Slip, Status } from "@/components/ui";
@@ -23,11 +24,11 @@ export default async function People() {
   const today = isoDate(new Date());
   return (
     <>
-      <Head title={t("People")} />
+      <Head title={t("People")} action={write && <Link className="btn" href="/people/new"><Plus size={16} aria-hidden />{t("New employee")}</Link>} />
       <div className="cols">
-        <section><h2>{tn("{n} employee", "{n} employees", staff.length)}</h2><div className="scroll"><table>
+        <section><h2>{tn("{n} employee", "{n} employees", staff.filter((e) => !e.leftOn || e.leftOn >= today).length)}</h2><div className="scroll"><table>
           <thead><tr><th>{t("Name")}</th><th>{t("Department")}</th><th className="num">{t("Monthly salary")}</th></tr></thead>
-          <tbody>{staff.map((e) => <tr key={e.id}><td>{e.name}<small>{t(e.title)}</small></td><td>{t(e.department)}</td><td className="num">{cash(e.salary)}</td></tr>)}</tbody>
+          <tbody>{staff.map((e) => <tr key={e.id}><td><Link href={`/people/${e.id}`}>{e.name}</Link><small>{t(e.title)}{e.leftOn && `, ${t("left {date}", { date: { date: e.leftOn } })}`}</small></td><td>{t(e.department)}</td><td className="num">{cash(e.salary)}</td></tr>)}</tbody>
         </table></div></section>
         <div>
           <section><h2>{t("Leave")}</h2>
@@ -38,7 +39,7 @@ export default async function People() {
               </li>))}</ul>}
             {write && <details><summary><Plus size={16} aria-hidden />{t("Request leave")}</summary>
               <ActionForm action={requestLeave} label={t("Add request")}>
-                <label className="field"><span>{t("Employee")}</span><select name="employee" required defaultValue=""><option value="" disabled>{t("Choose")}</option>{staff.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
+                <label className="field"><span>{t("Employee")}</span><select name="employee" required defaultValue=""><option value="" disabled>{t("Choose")}</option>{staff.filter((e) => !e.leftOn || e.leftOn >= today).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
                 <div className="row"><label className="field"><span>{t("First day")}</span><input type="date" name="from" required defaultValue={today} /></label><label className="field"><span>{t("Last day")}</span><input type="date" name="to" required defaultValue={today} /></label></div>
                 <label className="field"><span>{t("Reason")}</span><input name="reason" required maxLength={200} /></label>
                 <label className="check"><input type="checkbox" name="paid" defaultChecked />{t("Paid leave")}</label>

@@ -62,19 +62,19 @@ export async function waiting(today: string) {
       (select count(*) from invoices where kind = 'receivable' and paid + credited < total and due_date < ${today}) as overdue,
       (select count(*) from invoices where kind = 'payable' and paid + credited < total) as bills,
       (select count(*) from leave_requests where status = 'pending') as leave,
-      (select count(*) from items where qty_on_hand < reorder_level) as low,
+      (select count(*) from items where active and qty_on_hand < reorder_level) as low,
       (select count(*) from sales_orders where status = 'confirmed' and ready_on > due_date) as risky,
       (select count(distinct l.id) from lots l join stock_levels s on s.lot_id = l.id and s.qty > 0 where l.expires_on < ${today}::date + 30) as expiring`);
   return rows[0]!;
 }
 
-export type Hit = { kind: "sales" | "purchase" | "work" | "money" | "stock"; title: string; detail: string; href: string };
+export type Hit = { kind: "sales" | "purchase" | "work" | "money" | "stock" | "contact"; title: string; detail: string; href: string };
 
 export async function findDocuments(user: User, text: string): Promise<Hit[]> {
   if (text.length < 2) return [];
   const db = getDb();
   const like = `%${text.replace(/[\\%_]/g, "\\$&")}%`;
-  const [stock, sales, buys, jobs, bills] = await Promise.all([
+  const [stock, sales, buys, jobs, bills, contacts] = await Promise.all([
     db.select().from(items).where(or(ilike(items.name, like), ilike(items.sku, like))).orderBy(asc(items.name)).limit(5),
     db.select({ id: salesOrders.id, no: salesOrders.no, party: parties.name }).from(salesOrders).innerJoin(parties, eq(parties.id, salesOrders.customerId))
       .where(or(ilike(salesOrders.no, like), ilike(parties.name, like))).orderBy(desc(salesOrders.id)).limit(5),
@@ -84,8 +84,10 @@ export async function findDocuments(user: User, text: string): Promise<Hit[]> {
       .where(ilike(workOrders.no, like)).orderBy(desc(workOrders.id)).limit(5),
     can(user, "money.read") ? db.select({ i: invoices, party: parties.name }).from(invoices).innerJoin(parties, eq(parties.id, invoices.partyId))
       .where(ilike(invoices.no, like)).orderBy(desc(invoices.id)).limit(5) : [],
+    db.select().from(parties).where(ilike(parties.name, like)).orderBy(asc(parties.name)).limit(5),
   ]);
   return [
+    ...contacts.map((r) => ({ kind: "contact" as const, title: r.name, detail: r.city, href: `/contacts/${r.id}` })),
     ...sales.map((r) => ({ kind: "sales" as const, title: r.no, detail: r.party, href: `/sales/${r.id}` })),
     ...jobs.map((r) => ({ kind: "work" as const, title: r.no, detail: r.name, href: `/production/${r.id}` })),
     ...buys.map((r) => ({ kind: "purchase" as const, title: r.no, detail: r.party, href: `/purchasing/${r.id}` })),
@@ -119,4 +121,10 @@ export async function salesBetween(from: string, to: string) {
 export async function latestActivity(limit: number) {
   return getDb().select({ id: auditLog.id, action: auditLog.action, params: auditLog.params, docNo: auditLog.docNo, name: users.name, at: auditLog.createdAt })
     .from(auditLog).innerJoin(users, eq(users.id, auditLog.userId)).orderBy(desc(auditLog.id)).limit(limit);
+}
+
+/** What is still open with each contact, in taka. */
+export async function openBalances() {
+  const rows = await getDb().select({ id: invoices.partyId, open: sql<number>`sum(${invoices.baseTotal} - ${invoices.baseSettled})` }).from(invoices).groupBy(invoices.partyId);
+  return new Map(rows.map((r) => [r.id, r.open]));
 }

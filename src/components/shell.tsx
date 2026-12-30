@@ -1,5 +1,5 @@
 "use client";
-import { ChevronsUpDown, FileClock, House, LayoutDashboard, LogOut, Menu, PanelLeft, Plus, Search, X, type LucideIcon } from "lucide-react";
+import { ChevronsUpDown, FileClock, House, KeyRound, LayoutDashboard, LogOut, Menu, PanelLeft, Plus, Search, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -103,6 +103,7 @@ export function Shell({ groups, create, user, slim: startSlim, children }: Props
           ))}
         </nav>
         <Pop label={t("Account menu for {name}", { name: user.name })} className="who-am" trigger={<><span className="face-dot" aria-hidden>{user.name.split(" ").map((w) => w[0]).join("").slice(0, 2)}</span><span className="me-text">{user.name}<small>{user.job}</small></span><ChevronsUpDown size={15} className="more" aria-hidden /></>}>
+          <Link href="/account"><KeyRound size={16} aria-hidden />{t("Change password")}</Link>
           <Link href="/"><House size={16} aria-hidden />{t("Home page")}</Link>
           <form action={logout}><button><LogOut size={16} aria-hidden />{t("Sign out")}</button></form>
         </Pop>

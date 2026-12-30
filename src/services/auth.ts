@@ -12,7 +12,7 @@ export async function signIn(email: string, password: string) {
   const [user] = await db.select().from(users).where(eq(users.email, email.trim().toLowerCase()));
   // Hash even when there is no such user, so timing does not reveal which emails exist.
   const ok = checkPassword(password, user?.passwordHash ?? decoy);
-  if (!user) throw new RuleError(WRONG);
+  if (!user?.active) throw new RuleError(WRONG);
   if (user.lockedUntil && user.lockedUntil > new Date()) throw new RuleError("Too many wrong passwords. Try again in 15 minutes.");
   if (!ok) {
     await db.update(users).set({

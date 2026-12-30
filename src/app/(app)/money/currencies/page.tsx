@@ -20,7 +20,7 @@ export default async function Currencies() {
       <section>{rows.map((c) => (
         <div className="trip" key={c.code}>
           <div className="trip-top"><strong>{t(c.name)} ({c.code})</strong><span>{t("1 {code} = {rate} taka", { code: c.code, rate: decimal(c.rate / 1e6) })}</span></div>
-          {can(user, "money.write") && <ActionForm action={changeRate} label={t("Update rate")} className="row"><input type="hidden" name="code" value={c.code} /><label className="field"><span>{t("Taka for 1 {code}", { code: c.code })}</span><input key={c.rate} name="rate" inputMode="decimal" required defaultValue={c.rate / 1e6} /></label></ActionForm>}
+          {can(user, "money.write") && <ActionForm action={changeRate} label={t("Update rate")} className="row" keep><input type="hidden" name="code" value={c.code} /><label className="field"><span>{t("Taka for 1 {code}", { code: c.code })}</span><input key={c.rate} name="rate" inputMode="decimal" required defaultValue={c.rate / 1e6} /></label></ActionForm>}
         </div>
       ))}</section>
     </>

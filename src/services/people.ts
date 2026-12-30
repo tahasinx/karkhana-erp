@@ -1,8 +1,8 @@
 import { m } from "@/lib/i18n/message";
-import { and, eq, lte } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, or } from "drizzle-orm";
 import { employees, leaveRequests, payrollLines, payrollRuns } from "@/db";
 import { RuleError } from "@/lib/errors";
-import { isoDate } from "@/lib/format";
+import { isoDate, shiftDate } from "@/lib/format";
 import { daysInMonth, monthBounds, payFor } from "@/lib/payroll";
 import { ACC, audit, nextNo, post, require, type Ctx } from "./context";
 
@@ -26,14 +26,16 @@ export async function runPayroll(ctx: Ctx, month: string) {
   const [done] = await ctx.tx.select().from(payrollRuns).where(eq(payrollRuns.month, month));
   if (done) throw new RuleError(m("Payroll for {month} has already been run as {no}.", { month: { month }, no: done.no }));
   const { last, days } = monthBounds(month);
-  const staff = await ctx.tx.select().from(employees).where(lte(employees.joinedOn, last));
+  const staff = await ctx.tx.select().from(employees).where(and(lte(employees.joinedOn, last), or(isNull(employees.leftOn), gte(employees.leftOn, `${month}-01`))));
   if (!staff.length) throw new RuleError("Nobody was employed in that month.");
   const leave = await ctx.tx.select().from(leaveRequests).where(and(eq(leaveRequests.status, "approved"), eq(leaveRequests.paid, false)));
   const lines = staff.map((e) => {
     const unpaidDays = daysInMonth([
       ...leave.filter((l) => l.employeeId === e.id).map((l) => ({ from: l.fromDate, to: l.toDate })),
       // Days before a mid-month start are not paid.
-      ...(e.joinedOn > `${month}-01` ? [{ from: `${month}-01`, to: isoDate(new Date(Date.parse(`${e.joinedOn}T12:00:00+06:00`) - 86_400_000)) }] : []),
+      ...(e.joinedOn > `${month}-01` ? [{ from: `${month}-01`, to: shiftDate(e.joinedOn, -1) }] : []),
+      // Nor are days after the last working day.
+      ...(e.leftOn && e.leftOn < last ? [{ from: shiftDate(e.leftOn, 1), to: last }] : []),
     ], month);
     return { employeeId: e.id, unpaidDays, ...payFor(e.salary, unpaidDays, days) };
   });

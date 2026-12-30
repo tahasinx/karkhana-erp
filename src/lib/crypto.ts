@@ -20,10 +20,10 @@ export function seal(userId: number, expiresAt: number) {
   const body = `${userId}.${expiresAt}`;
   return `${body}.${sign(body).toString("base64url")}`;
 }
-/** Returns the user id, or null when the token is forged, malformed or expired. */
+/** Returns who the session belongs to, or null when the token is forged, malformed or expired. */
 export function unseal(token: string, now = Date.now()) {
   const [id, expires, mac] = token.split(".");
   if (!id || !expires || !mac) return null;
   if (!same(sign(`${id}.${expires}`), Buffer.from(mac, "base64url"))) return null;
-  return Number(expires) > now ? Number(id) : null;
+  return Number(expires) > now ? { userId: Number(id), expiresAt: Number(expires) } : null;
 }

@@ -28,10 +28,10 @@ export async function withVat({ tx }: Ctx, lines: OrderLine[], charges: boolean)
 export async function createSale(ctx: Ctx, input: { customerId: number; dueDate: string; lines: OrderLine[]; warehouseId?: number }) {
   require(ctx, "sales.write");
   checkLines(input.lines);
-  const [customer] = await ctx.tx.select().from(parties).where(and(eq(parties.id, input.customerId), eq(parties.kind, "customer")));
+  const [customer] = await ctx.tx.select().from(parties).where(and(eq(parties.id, input.customerId), eq(parties.kind, "customer"), eq(parties.active, true)));
   if (!customer) throw new RuleError("Choose a customer.");
   const sellable = await ctx.tx.select({ id: items.id }).from(items)
-    .where(and(inArray(items.id, input.lines.map((l) => l.itemId)), eq(items.kind, "finished")));
+    .where(and(inArray(items.id, input.lines.map((l) => l.itemId)), eq(items.kind, "finished"), eq(items.active, true)));
   if (sellable.length !== input.lines.length) throw new RuleError("Only finished products can be sold.");
   const from = input.warehouseId ? await warehouse(ctx, input.warehouseId) : await factory(ctx);
   const lines = await withVat(ctx, input.lines, customer.chargesVat);

@@ -1,4 +1,4 @@
-import { asc, eq, lt } from "drizzle-orm";
+import { and, asc, eq, lt } from "drizzle-orm";
 import { Banknote, Boxes, ChevronRight, ClipboardList, Factory, PackageCheck, TrendingDown, TrendingUp, TriangleAlert, Wallet, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Tile, type Kind } from "@/components/icons";
@@ -36,7 +36,7 @@ export default async function Dashboard() {
     waiting(today), readiness(today),
     db.select({ id: salesOrders.id, no: salesOrders.no, due: salesOrders.dueDate, planned: salesOrders.plannedAt, readyOn: salesOrders.readyOn, currency: salesOrders.currency, rate: salesOrders.rate, total: salesOrders.total, customer: parties.name })
       .from(salesOrders).innerJoin(parties, eq(parties.id, salesOrders.customerId)).where(eq(salesOrders.status, "confirmed")).orderBy(asc(salesOrders.dueDate)),
-    db.select().from(items).where(lt(items.qtyOnHand, items.reorderLevel)).orderBy(asc(items.name)).limit(5),
+    db.select().from(items).where(and(eq(items.active, true), lt(items.qtyOnHand, items.reorderLevel))).orderBy(asc(items.name)).limit(5),
   ]);
   const [money, weeks, recent, before, activity] = rich ? await Promise.all([
     balances(), weeklySales(today), salesBetween(isoDate(addDays(now, -29)), today), salesBetween(isoDate(addDays(now, -59)), isoDate(addDays(now, -30))), latestActivity(6),

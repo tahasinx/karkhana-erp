@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { deliveryLines, getDb, getPool, invoices, items, journalEntries, journalLines, lots, parties, purchaseLines, purchaseOrders, receiptLines, receipts, salesLines, salesOrders, stockLevels, users, warehouses, workOrders } from "@/db";
+import { deliveryLines, employees, getDb, getPool, invoices, items, journalEntries, journalLines, lots, parties, payrollLines, purchaseLines, purchaseOrders, receiptLines, receipts, salesLines, salesOrders, stockLevels, users, warehouses, workOrders } from "@/db";
 import { DEMO_PASSWORD, seedDemo, wipe } from "@/db/demo";
 import { seal, unseal } from "@/lib/crypto";
 import type { Role, User } from "@/lib/permissions";
@@ -9,8 +9,10 @@ import { signIn } from "@/services/auth";
 import { transact } from "@/services/context";
 import { balances, openOn, payInvoice, reconcile, setRate, settleVat } from "@/services/money";
 import { runPayroll } from "@/services/people";
+import { openBalances } from "@/services/queries";
 import { completeWork, releaseWork } from "@/services/production";
 import { approvePurchase, createPurchase, receivePurchase, returnPurchase } from "@/services/purchasing";
+import { addUser, changeOwnPassword, changeUser, saveContact, saveEmployee, saveItem, saveRecipe, setContactActive, setItemActive, setUserActive, type ItemInput } from "@/services/records";
 import { confirmSale, createSale, deliverSale, planSale, returnSale } from "@/services/sales";
 import { issue, receive, sum, transfer } from "@/services/stock";
 
@@ -222,6 +224,77 @@ describe("controls", () => {
   });
 });
 
+describe("records", () => {
+  const item = (part: Partial<ItemInput>): ItemInput => ({ sku: "NEW-1", name: "New thing", kind: "raw", uom: "pcs", vatRate: 1500, reorderLevel: 0, salePrice: 0, buyPrice: 5_000, labourCost: 0, makeDays: 1, supplierId: 7, ...part });
+
+  it("takes a brand new customer, product and recipe all the way to a delivery", async () => {
+    const customer = await transact(who.sales, (c) => saveContact(c, null, { kind: "customer", name: "Khulna Riders", phone: "01700-000199", city: "Khulna", termsDays: 10, leadDays: 0, currency: "BDT", chargesVat: true }));
+    const part = await transact(who.purchasing, (c) => saveItem(c, null, item({ sku: "BELL", name: "Bell" })));
+    const bike = await transact(who.production, (c) => saveItem(c, null, item({ sku: "MOYNA-26", name: "Moyna 26", kind: "finished", salePrice: 1_000_000, supplierId: null })));
+    await transact(who.production, (c) => saveRecipe(c, bike.id, [{ componentId: part.id, qty: 2 }]));
+    const so = await transact(who.sales, (c) => createSale(c, { customerId: customer.id, dueDate: "2027-03-01", lines: [{ itemId: bike.id, qty: 3, unitPrice: 1_000_000 }] }));
+    await transact(who.sales, (c) => confirmSale(c, so.id));
+    await transact(who.production, (c) => planSale(c, so.id));
+    const [po] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.salesOrderId, so.id));
+    const [wo] = await db.select().from(workOrders).where(eq(workOrders.salesOrderId, so.id));
+    expect(wo).toMatchObject({ productId: bike.id, qty: 3 });
+    await transact(who.accounts, (c) => approvePurchase(c, po!.id));
+    await transact(who.purchasing, (c) => receivePurchase(c, po!.id));
+    await transact(who.production, (c) => releaseWork(c, wo!.id));
+    await transact(who.production, (c) => completeWork(c, wo!.id));
+    await expect(transact(who.sales, (c) => setContactActive(c, customer.id, false))).rejects.toThrow(/open orders/);
+    await transact(who.sales, (c) => deliverSale(c, so.id));
+    await booksAgree();
+  });
+  it("adds up what each contact still owes", async () => {
+    const all = [...(await openBalances()).values()].reduce((a, b) => a + b, 0);
+    const [r, p] = ["1100", "2000"].map(async (code) => (await balances()).find((b) => b.code === code)!.net);
+    expect(all).toBeGreaterThan(0);
+    expect(all).toBe((await r!) + (await p!));
+  });
+  it("refuses a recipe that loops through another item", async () => {
+    const frame = await bySku("FRAME-26"), wheel = await bySku("WHEEL-26");
+    await transact(who.production, (c) => saveRecipe(c, frame.id, [{ componentId: wheel.id, qty: 1 }]));
+    await expect(transact(who.production, (c) => saveRecipe(c, wheel.id, [{ componentId: frame.id, qty: 1 }]))).rejects.toThrow(/containing itself/);
+    await expect(transact(who.purchasing, (c) => saveRecipe(c, wheel.id, [{ componentId: frame.id, qty: 1 }]))).rejects.toThrow(/role does not allow/);
+  });
+  it("protects history: used units stay, stocked items stay, archived ones cannot be ordered", async () => {
+    const tube = await bySku("TUBE-28");
+    const same = item({ sku: tube.sku, name: tube.name, uom: "cm", supplierId: tube.supplierId, buyPrice: tube.buyPrice });
+    await expect(transact(who.purchasing, (c) => saveItem(c, tube.id, { ...same, uom: "pcs" }))).rejects.toThrow(/cannot change/);
+    await expect(transact(who.purchasing, (c) => saveItem(c, null, { ...same, sku: "tube-28" }))).rejects.toThrow(/already in use/);
+    await expect(transact(who.purchasing, (c) => setItemActive(c, tube.id, false))).rejects.toThrow(/still in stock/);
+    await expect(transact(who.purchasing, (c) => setContactActive(c, 7, false))).rejects.toThrow();
+    const spare = await transact(who.purchasing, (c) => saveItem(c, null, item({})));
+    await transact(who.purchasing, (c) => setItemActive(c, spare.id, false));
+    await expect(transact(who.purchasing, (c) => createPurchase(c, { supplierId: 7, lines: [{ itemId: spare.id, qty: 1, unitPrice: 100 }] }))).rejects.toThrow();
+  });
+  it("pays someone only for the days between joining and leaving", async () => {
+    const e = await transact(who.hr, (c) => saveEmployee(c, null, { name: "Temp", title: "Welder", department: "Production", salary: 3_100_000, joinedOn: "2026-01-11", leftOn: "2026-01-20" }));
+    const run = await transact(who.hr, (c) => runPayroll(c, "2026-01"));
+    const [line] = (await db.select().from(payrollLines).where(eq(payrollLines.employeeId, e.id)));
+    expect(line).toMatchObject({ runId: run.id, unpaidDays: 21, net: 1_000_000 });
+    await transact(who.hr, (c) => runPayroll(c, "2026-02"));
+    expect(await db.select().from(payrollLines).where(eq(payrollLines.employeeId, e.id))).toHaveLength(1);
+    expect((await db.select().from(employees)).length).toBe(11);
+  });
+  it("manages users without letting anyone lock themselves out", async () => {
+    const add = (password: string) => transact(who.admin, (c) => addUser(c, { name: "Nadia", email: "Nadia@Example.test", role: "sales", password }));
+    await expect(add("short")).rejects.toThrow(/10 characters/);
+    const nadia = await add("a long password");
+    await expect(add("a long password")).rejects.toThrow(/already signs in/);
+    await expect(transact(who.hr, (c) => setUserActive(c, nadia.id, false))).rejects.toThrow(/role does not allow/);
+    await expect(transact(who.admin, (c) => changeUser(c, who.admin.id, { role: "sales", password: "" }))).rejects.toThrow(/your own role/);
+    await transact(who.admin, (c) => changeUser(c, nadia.id, { role: "accounts", password: "" }));
+    expect((await signIn("nadia@example.test", "a long password")).role).toBe("accounts");
+    await expect(transact(nadia, (c) => changeOwnPassword(c, "wrong", "another password"))).rejects.toThrow(/current password/);
+    await transact(nadia, (c) => changeOwnPassword(c, "a long password", "another password"));
+    await expect(signIn("nadia@example.test", "a long password")).rejects.toThrow(/do not match/);
+    await transact(who.admin, (c) => setUserActive(c, nadia.id, false));
+    await expect(signIn("nadia@example.test", "another password")).rejects.toThrow(/do not match/);
+  });
+});
+
 describe("sign in", () => {
   it("locks an account after five wrong passwords", async () => {
     expect((await signIn("SALES@shapla.test", DEMO_PASSWORD)).role).toBe("sales");
@@ -230,7 +303,7 @@ describe("sign in", () => {
   });
   it("rejects forged and expired sessions", () => {
     const token = seal(1, Date.now() + 1000);
-    expect(unseal(token)).toBe(1);
+    expect(unseal(token)?.userId).toBe(1);
     expect(unseal(token.replace(/^1/, "2"))).toBeNull();
     expect(unseal(seal(1, Date.now() - 1))).toBeNull();
   });

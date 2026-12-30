@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEMO_USERS } from "@/db/demo";
 import { makeI18n, toLatin } from "@/lib/i18n";
 import { bn } from "@/lib/i18n/bn";
+import { UNITS } from "@/lib/units";
 import { m } from "@/lib/i18n/message";
 
 /** Finds the English sentences passed to anything that ends up on screen. */
@@ -33,14 +34,14 @@ function keysInSource() {
   }
   function add(s: string) {
     const sentence = /^([A-Z{1৳]|, )/.test(s) && /[a-z]|L$/.test(s);
-    if (s === "VAT" || (sentence && !/^[A-Z0-9-]+$/.test(s)) || /^(of|below) /.test(s)) keys.add(s);
+    if (s === "VAT" || (sentence && !/^[A-Z0-9-]+$/.test(s)) || /^(of|below|left) /.test(s)) keys.add(s);
   }
   // Labels that live in the database, and the reply that hides whether an account exists.
   keys.add("Opening balances").add(/WRONG = "([^"]+)"/.exec(readFileSync("src/services/auth.ts", "utf8"))![1]!);
   const seed = readFileSync("src/db/demo.ts", "utf8");
   for (const s of seed.matchAll(/code: [\w."]+, name: "([^"]+)"/g)) keys.add(s[1]!);
   for (const s of seed.matchAll(/\["[^"]+", "([^"]+)", "([^"]+)", \d+\]/g)) { keys.add(s[1]!); keys.add(s[2]!); }
-  for (const s of seed.matchAll(/"(pcs|cm|ml|set)"/g)) keys.add(s[1]!);
+  for (const u of UNITS) keys.add(u);
   for (const u of DEMO_USERS) keys.add(u.job);
   return [...keys].sort();
 }

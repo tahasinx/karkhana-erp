@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt } from "drizzle-orm";
+import { Pencil, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Crumbs, DocTitle, Empty, Status } from "@/components/ui";
@@ -37,7 +38,7 @@ export default async function Item({ params }: { params: Promise<{ id: string }>
     <>
       <Crumbs href="/stock" label={t("Stock")} here={i.name} />
       <article className="sheet">
-        <div className="sheet-top"><DocTitle kind="stock" type={i.sku} no={i.name} /><Status value={i.qtyOnHand < i.reorderLevel ? "low" : "ok"} as={i.qtyOnHand < i.reorderLevel ? t("Below reorder level") : undefined} /></div>
+        <div className="sheet-top"><DocTitle kind="stock" type={i.sku} no={i.name} /><div className="tools"><Status value={!i.active ? "archived" : i.qtyOnHand < i.reorderLevel ? "low" : "ok"} as={i.active && i.qtyOnHand < i.reorderLevel ? t("Below reorder level") : undefined} />{can(user, "items.write") && <Link className="btn quiet" href={`/stock/${id}/edit`}><Pencil size={15} aria-hidden />{t("Edit")}</Link>}</div></div>
         <dl className="facts" style={{ marginBottom: 0 }}>
           <div><dt>{t("In stock")}</dt><dd>{n(i.qtyOnHand)} {t(i.uom)}</dd></div><div><dt>{t("Reorder below")}</dt><dd>{n(i.reorderLevel)} {t(i.uom)}</dd></div>
           {values && i.qtyOnHand > 0 && <div><dt>{t("Average cost each")}</dt><dd>{cash(Math.round(i.stockValue / i.qtyOnHand))}</dd></div>}
@@ -46,6 +47,7 @@ export default async function Item({ params }: { params: Promise<{ id: string }>
           <div><dt>{t("VAT")}</dt><dd>{percent(i.vatRate)}</dd></div>
         </dl>
       </article>
+      {i.kind !== "raw" && uses.length === 0 && <p className="warn"><TriangleAlert size={16} aria-hidden />{t("This item has no recipe yet, so it cannot be made or planned.")}</p>}
       <section><h2>{t("Batches in stock")}</h2>
         {shelves.length === 0 ? <Empty>{t("There is no stock of this item.")}</Empty> : (
           <div className="scroll framed"><table><thead><tr><th>{t("Batch")}</th><th>{t("Supplier batch")}</th><th>{t("Warehouse")}</th><th>{t("Arrived")}</th><th>{t("Expires on")}</th><th className="num">{t("Quantity")}</th></tr></thead>

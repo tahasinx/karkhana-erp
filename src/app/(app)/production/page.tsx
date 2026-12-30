@@ -21,7 +21,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
     .innerJoin(items, eq(items.id, workOrders.productId)).leftJoin(salesOrders, eq(salesOrders.id, workOrders.salesOrderId))
     .where(and(status ? eq(workOrders.status, status as typeof workOrders.$inferSelect.status) : undefined, q ? or(ilike(workOrders.no, like(q)), ilike(items.name, like(q))) : undefined))
     .orderBy(sql`array_position(array['released','planned','completed','cancelled'], ${workOrders.status}::text)`, desc(workOrders.id)).limit(100);
-  const makeable = await db.select().from(items).where(inArray(items.id, db.select({ id: bomLines.productId }).from(bomLines))).orderBy(asc(items.name));
+  const makeable = await db.select().from(items).where(and(eq(items.active, true), inArray(items.id, db.select({ id: bomLines.productId }).from(bomLines)))).orderBy(asc(items.name));
   return (
     <>
       <Head title={t("Work orders")}>{t("Starting a job takes its materials out of stock. Finishing it puts the product in.")}</Head>

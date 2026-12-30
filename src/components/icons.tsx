@@ -1,14 +1,14 @@
 import {
-  BadgeCheck, Ban, Boxes, CircleCheck, CircleDashed, CircleDot, CircleX, Clock, Crown, Factory, HardHat, LoaderCircle,
-  Calculator, ReceiptText, ShoppingCart, Truck, TriangleAlert, Users, type LucideIcon,
+  Archive, BadgeCheck, Ban, BookUser, Boxes, CircleCheck, CircleDashed, CircleDot, CircleX, Clock, Crown, Factory, HardHat, LoaderCircle,
+  Calculator, ReceiptText, ShieldCheck, ShoppingCart, Truck, TriangleAlert, Users, type LucideIcon,
 } from "lucide-react";
 import { k } from "@/lib/i18n";
 
-export type Kind = "sales" | "purchase" | "work" | "money" | "people" | "stock";
+export type Kind = "sales" | "purchase" | "work" | "money" | "people" | "stock" | "contact" | "team";
 
 /** One icon per kind of document, used in the menu, badges, search and headings alike. */
 export const KIND_ICON: Record<Kind, LucideIcon> = {
-  sales: ShoppingCart, purchase: Truck, work: Factory, money: ReceiptText, people: Users, stock: Boxes,
+  sales: ShoppingCart, purchase: Truck, work: Factory, money: ReceiptText, people: Users, stock: Boxes, contact: BookUser, team: ShieldCheck,
 };
 export const ROLE_ICON: Record<string, LucideIcon> = {
   admin: Crown, sales: ShoppingCart, purchasing: Truck, production: HardHat, accounts: Calculator, hr: Users,
@@ -22,6 +22,7 @@ export const STATUS: Record<string, { word: string; tone: string; icon: LucideIc
   rejected: { word: k("Rejected"), tone: "", icon: CircleX }, posted: { word: k("Ready to pay"), tone: "wait", icon: Clock },
   partly: { word: k("Partly delivered"), tone: "wait", icon: CircleDot }, partlyReceived: { word: k("Partly received"), tone: "wait", icon: CircleDot },
   paid: { word: k("Paid"), tone: "good", icon: CircleCheck }, open: { word: k("Open"), tone: "wait", icon: Clock },
+  archived: { word: k("Archived"), tone: "", icon: Archive }, active: { word: k("Active"), tone: "good", icon: CircleCheck },
   overdue: { word: k("Overdue"), tone: "bad", icon: TriangleAlert }, expired: { word: k("Expired"), tone: "bad", icon: TriangleAlert }, low: { word: k("Low"), tone: "bad", icon: TriangleAlert }, ok: { word: k("In stock"), tone: "good", icon: CircleCheck },
 };
 export function Tile({ kind, size = 16 }: { kind: Kind; size?: number }) {
