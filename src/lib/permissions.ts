@@ -4,6 +4,9 @@ export type User = { id: number; name: string; role: Role };
 const RULES = {
   "sales.write": ["sales"],
   "sales.deliver": ["sales", "production"],
+  "sales.return": ["sales"],
+  "stock.move": ["production", "purchasing"],
+  "stock.setup": [],
   "production.write": ["production"],
   "purchasing.write": ["purchasing"],
   "purchasing.approve": ["accounts"],

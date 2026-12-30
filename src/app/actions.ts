@@ -1,9 +1,13 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { RuleError } from "@/lib/errors";
 import { parseTaka } from "@/lib/format";
+import { isLocale, k, toLatin } from "@/lib/i18n";
+import { asMessage, m, type Message, type Text } from "@/lib/i18n/message";
+import { LANGUAGE_COOKIE } from "@/lib/i18n/server";
 import type { User } from "@/lib/permissions";
 import { currentUser, endSession, startSession } from "@/lib/session";
 import { signIn } from "@/services/auth";
@@ -14,47 +18,52 @@ import * as people from "@/services/people";
 import * as production from "@/services/production";
 import * as purchasing from "@/services/purchasing";
 import * as sales from "@/services/sales";
+import * as stock from "@/services/stock";
 
-export type State = { error?: string; done?: string };
+export type State = { error?: Message; done?: Message };
 
 const id = z.coerce.number().int().positive();
-const qty = z.coerce.number().int("Quantities must be whole numbers.").min(1, "Quantities start at 1.").max(1_000_000);
-const day = z.iso.date("Choose a valid date.");
+const digits = (v: unknown) => (typeof v === "string" ? toLatin(v).replace(/[,\s]/g, "") : v);
+const whole = z.preprocess(digits, z.coerce.number(k("Quantities must be whole numbers.")).int(k("Quantities must be whole numbers.")).max(1_000_000, k("That quantity is too large.")));
+const qty = whole.refine((v) => v >= 1, k("Quantities start at 1."));
+const day = z.iso.date(k("Choose a valid date."));
+const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, k("Choose a month."));
+const reason = z.string().trim().min(2, k("Give a short reason.")).max(200);
 const amount = z.string().transform((v, c) => {
-  const paisa = parseTaka(v);
-  if (paisa !== null) return paisa;
-  c.addIssue({ code: "custom", message: "Enter an amount in taka, such as 12,500 or 480.50." });
+  const minor = parseTaka(toLatin(v));
+  if (minor !== null) return minor;
+  c.addIssue({ code: "custom", message: k("Enter an amount such as 12,500 or 480.50.") });
   return z.NEVER;
 });
 
-async function run(work: (user: User) => Promise<string | void>): Promise<State> {
+async function run(work: (user: User) => Promise<Text | void>): Promise<State> {
   const user = await currentUser();
   try {
     const done = await work(user);
     revalidatePath("/", "layout");
-    return { done: done ?? undefined };
+    return { done: done ? asMessage(done) : undefined };
   } catch (e) {
-    if (e instanceof RuleError) return { error: e.message };
-    if (e instanceof z.ZodError) return { error: e.issues[0]!.message };
+    if (e instanceof RuleError) return { error: e.text };
+    if (e instanceof z.ZodError) return { error: m(e.issues[0]!.message) };
     console.error(e);
-    return { error: "This could not be saved. Nothing was changed. Try again." };
+    return { error: m("This could not be saved. Nothing was changed. Try again.") };
   }
 }
 
 const STEPS = {
-  confirmSale: [sales.confirmSale, "Order confirmed."],
-  cancelSale: [sales.cancelSale, "Order cancelled."],
-  planSale: [sales.planSale, "Plan created."],
-  deliverSale: [sales.deliverSale, "Delivered and invoiced."],
-  approvePurchase: [purchasing.approvePurchase, "Purchase order approved."],
-  cancelPurchase: [purchasing.cancelPurchase, "Purchase order cancelled."],
-  receivePurchase: [purchasing.receivePurchase, "Goods received."],
-  releaseWork: [production.releaseWork, "Work started."],
-  completeWork: [production.completeWork, "Work finished."],
-  cancelWork: [production.cancelWork, "Work order cancelled."],
-  approveLeave: [(c: Ctx, n: number) => people.decideLeave(c, n, "approved"), "Leave approved."],
-  rejectLeave: [(c: Ctx, n: number) => people.decideLeave(c, n, "rejected"), "Leave rejected."],
-  payPayroll: [people.payPayroll, "Salaries paid."],
+  confirmSale: [sales.confirmSale, k("Order confirmed.")],
+  cancelSale: [sales.cancelSale, k("Order cancelled.")],
+  planSale: [sales.planSale, k("Plan created.")],
+  closeSale: [sales.closeSale, k("Order closed.")],
+  approvePurchase: [purchasing.approvePurchase, k("Purchase order approved.")],
+  cancelPurchase: [purchasing.cancelPurchase, k("Purchase order cancelled.")],
+  closePurchase: [purchasing.closePurchase, k("Order closed.")],
+  releaseWork: [production.releaseWork, k("Work started.")],
+  completeWork: [production.completeWork, k("Work finished.")],
+  cancelWork: [production.cancelWork, k("Work order cancelled.")],
+  approveLeave: [(c: Ctx, n: number) => people.decideLeave(c, n, "approved"), k("Leave approved.")],
+  rejectLeave: [(c: Ctx, n: number) => people.decideLeave(c, n, "rejected"), k("Leave rejected.")],
+  payPayroll: [people.payPayroll, k("Salaries paid.")],
 } as const;
 export type Step = keyof typeof STEPS;
 
@@ -68,9 +77,9 @@ export async function step(_: State, form: FormData) {
 }
 
 const orderForm = z.object({
-  partyId: z.coerce.number().int().positive("Choose who this order is with."),
-  dueDate: day.optional(),
-  lines: z.array(z.object({ itemId: z.coerce.number().int().positive("Choose an item on every line."), qty, unitPrice: amount })).max(50),
+  partyId: z.coerce.number().int().positive(k("Choose who this order is with.")),
+  dueDate: day.optional(), expectedOn: day.optional(), warehouseId: id,
+  lines: z.array(z.object({ itemId: z.coerce.number().int().positive(k("Choose an item on every line.")), qty, unitPrice: amount })).max(50),
 });
 
 export async function createOrder(_: State, form: FormData) {
@@ -78,14 +87,14 @@ export async function createOrder(_: State, form: FormData) {
   const state = await run(async (user) => {
     const items = form.getAll("item"), qtys = form.getAll("qty"), prices = form.getAll("price");
     const input = orderForm.parse({
-      partyId: form.get("party"), dueDate: form.get("due") ?? undefined,
+      partyId: form.get("party"), dueDate: form.get("due") ?? undefined, expectedOn: form.get("expected") ?? undefined, warehouseId: form.get("warehouse"),
       lines: items.map((itemId, i) => ({ itemId, qty: qtys[i], unitPrice: prices[i] })),
     });
     if (form.get("kind") === "sale") {
       const dueDate = day.parse(input.dueDate);
-      to = `/sales/${(await transact(user, (c) => sales.createSale(c, { customerId: input.partyId, dueDate, lines: input.lines }))).id}`;
+      to = `/sales/${(await transact(user, (c) => sales.createSale(c, { customerId: input.partyId, dueDate, warehouseId: input.warehouseId, lines: input.lines }))).id}`;
     } else {
-      to = `/purchasing/${(await transact(user, (c) => purchasing.createPurchase(c, { supplierId: input.partyId, lines: input.lines }))).id}`;
+      to = `/purchasing/${(await transact(user, (c) => purchasing.createPurchase(c, { supplierId: input.partyId, expectedOn: input.expectedOn, warehouseId: input.warehouseId, lines: input.lines }))).id}`;
     }
   });
   if (to) redirect(to);
@@ -95,7 +104,7 @@ export async function createOrder(_: State, form: FormData) {
 export async function createWork(_: State, form: FormData) {
   return run(async (user) => {
     const input = z.object({ productId: id, qty }).parse({ productId: form.get("product"), qty: form.get("qty") });
-    return `Created ${(await transact(user, (c) => production.createWork(c, input))).no}.`;
+    return m("Created {no}.", { no: (await transact(user, (c) => production.createWork(c, input))).no });
   });
 }
 
@@ -105,17 +114,92 @@ export async function pay(_: State, form: FormData) {
 
 export async function requestLeave(_: State, form: FormData) {
   return run(async (user) => {
-    const input = z.object({ employeeId: id, fromDate: day, toDate: day, paid: z.boolean(), reason: z.string().trim().min(2, "Give a short reason.").max(200) })
+    const input = z.object({ employeeId: id, fromDate: day, toDate: day, paid: z.boolean(), reason })
       .parse({ employeeId: form.get("employee"), fromDate: form.get("from"), toDate: form.get("to"), paid: form.get("paid") === "on", reason: form.get("reason") });
     await transact(user, (c) => people.requestLeave(c, input));
     return "Leave request added.";
   });
 }
 
+/** Reads the per-line inputs of a delivery or receipt, named like qty-12. */
+function pieces(form: FormData) {
+  const wanted: sales.Quantities = new Map();
+  const batches: purchasing.BatchInfo = new Map();
+  for (const [name, value] of form) {
+    const line = Number(/^qty-(\d+)$/.exec(name)?.[1]);
+    if (!line) continue;
+    const n = whole.refine((v) => v >= 0, k("Quantities cannot be negative.")).parse(value || "0");
+    if (n === 0) continue;
+    wanted.set(line, n);
+    const expiry = form.get(`expiry-${line}`);
+    batches.set(line, { supplierBatch: z.string().trim().max(60).parse(form.get(`batch-${line}`) ?? "") || undefined, expiresOn: expiry ? day.parse(expiry) : undefined });
+  }
+  return { wanted, batches, seen: z.coerce.number().int().parse(form.get("seen")) };
+}
+
+export async function deliver(_: State, form: FormData) {
+  return run(async (user) => {
+    const { wanted, seen } = pieces(form);
+    await transact(user, (c) => sales.deliverSale(c, id.parse(form.get("id")), wanted, seen));
+    return "Delivered and invoiced.";
+  });
+}
+export async function receive(_: State, form: FormData) {
+  return run(async (user) => {
+    const { wanted, seen, batches } = pieces(form);
+    await transact(user, (c) => purchasing.receivePurchase(c, id.parse(form.get("id")), wanted, seen, batches));
+    return "Goods received and billed.";
+  });
+}
+export async function returnGoods(_: State, form: FormData) {
+  return run(async (user) => {
+    const input = z.object({ line: id, qty, reason }).parse(Object.fromEntries(form));
+    const no = await transact(user, (c) => form.get("kind") === "sale"
+      ? sales.returnSale(c, { deliveryLineId: input.line, qty: input.qty, reason: input.reason, restock: form.get("restock") === "on" })
+      : purchasing.returnPurchase(c, { receiptLineId: input.line, qty: input.qty, reason: input.reason }));
+    return m("Return {no} is recorded and credited.", { no });
+  });
+}
+export async function reschedule(_: State, form: FormData) {
+  return run(async (user) => {
+    await transact(user, (c) => purchasing.reschedule(c, id.parse(form.get("id")), day.parse(form.get("expected"))));
+    return "Arrival date changed.";
+  });
+}
+export async function transferStock(_: State, form: FormData) {
+  return run(async (user) => {
+    const input = z.object({ itemId: id, qty, fromId: id, toId: id }).parse(Object.fromEntries(form));
+    return m("Moved on {no}.", { no: await transact(user, (c) => stock.transfer(c, input)) });
+  });
+}
+export async function addWarehouse(_: State, form: FormData) {
+  return run(async (user) => {
+    const text = z.string().trim().min(2, k("Enter a name and a city.")).max(60);
+    await transact(user, (c) => stock.createWarehouse(c, { name: text.parse(form.get("name")), city: text.parse(form.get("city")) }));
+    return "Warehouse added.";
+  });
+}
+export async function changeRate(_: State, form: FormData) {
+  return run(async (user) => {
+    const text = toLatin(String(form.get("rate"))).replace(/[,\s]/g, "");
+    if (!/^\d{1,6}(\.\d{1,6})?$/.test(text) || Number(text) === 0) throw new RuleError("Enter a rate such as 122.50.");
+    const [units = "0", part = ""] = text.split(".");
+    await transact(user, (c) => money.setRate(c, z.string().length(3).parse(form.get("code")), Number(units) * 1_000_000 + Number(part.padEnd(6, "0"))));
+    return "Rate updated.";
+  });
+}
+export async function settleVat(_: State, form: FormData) {
+  return run(async (user) => m("Settled as {no}.", { no: await transact(user, (c) => money.settleVat(c, month.parse(form.get("month")))) }));
+}
+export async function setLanguage(form: FormData) {
+  const lang = form.get("lang");
+  if (isLocale(lang)) (await cookies()).set(LANGUAGE_COOKIE, lang, { path: "/", maxAge: 31_536_000, sameSite: "lax" });
+  revalidatePath("/", "layout");
+}
+
 export async function runPayroll(_: State, form: FormData) {
   return run(async (user) => {
-    const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Choose a month.").parse(form.get("month"));
-    return `Created ${(await transact(user, (c) => people.runPayroll(c, month))).no}.`;
+    return m("Created {no}.", { no: (await transact(user, (c) => people.runPayroll(c, month.parse(form.get("month"))))).no });
   });
 }
 
@@ -124,7 +208,7 @@ export async function login(_: State, form: FormData): Promise<State> {
     const input = z.object({ email: z.string().max(200), password: z.string().max(200) }).parse(Object.fromEntries(form));
     await startSession((await signIn(input.email, input.password)).id);
   } catch (e) {
-    if (e instanceof RuleError || e instanceof z.ZodError) return { error: e instanceof RuleError ? e.message : "Enter your email and password." };
+    if (e instanceof RuleError || e instanceof z.ZodError) return { error: e instanceof RuleError ? e.text : m("Enter your email and password.") };
     throw e;
   }
   redirect("/dashboard");

@@ -23,3 +23,16 @@ export function parseTaka(input: string) {
   const [whole = "0", rest = ""] = text.split(".");
   return Number(whole) * 100 + Number(rest.padEnd(2, "0"));
 }
+
+const SIGNS: Record<string, string> = { BDT: "৳", USD: "$", EUR: "€", GBP: "£" };
+const western = new Intl.NumberFormat("en-US");
+export const sign = (currency: string) => SIGNS[currency] ?? `${currency} `;
+/** Taka keep South Asian grouping. Foreign amounts use thousands and always show cents. */
+export function cash(minor: number, currency = "BDT") {
+  if (currency === "BDT") return taka(minor);
+  const abs = Math.abs(minor);
+  return `${minor < 0 ? "−" : ""}${sign(currency)}${western.format(Math.trunc(abs / 100))}.${String(abs % 100).padStart(2, "0")}`;
+}
+export const percent = (basisPoints: number) => `${basisPoints / 100}%`;
+/** Calendar arithmetic on ISO dates, free of time zones. */
+export const shiftDate = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);

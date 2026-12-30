@@ -1,22 +1,23 @@
 import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { getDb, getPool, invoices, items, journalEntries, journalLines, purchaseOrders, salesOrders, users, workOrders } from "@/db";
+import { deliveryLines, getDb, getPool, invoices, items, journalEntries, journalLines, lots, parties, purchaseLines, purchaseOrders, receiptLines, receipts, salesLines, salesOrders, stockLevels, users, warehouses, workOrders } from "@/db";
 import { DEMO_PASSWORD, seedDemo, wipe } from "@/db/demo";
 import { seal, unseal } from "@/lib/crypto";
 import type { Role, User } from "@/lib/permissions";
 import { signIn } from "@/services/auth";
 import { transact } from "@/services/context";
-import { payInvoice, reconcile } from "@/services/money";
+import { balances, openOn, payInvoice, reconcile, setRate, settleVat } from "@/services/money";
 import { runPayroll } from "@/services/people";
 import { completeWork, releaseWork } from "@/services/production";
-import { approvePurchase, createPurchase, receivePurchase } from "@/services/purchasing";
-import { confirmSale, createSale, deliverSale, planSale } from "@/services/sales";
-import { issue, receive } from "@/services/stock";
+import { approvePurchase, createPurchase, receivePurchase, returnPurchase } from "@/services/purchasing";
+import { confirmSale, createSale, deliverSale, planSale, returnSale } from "@/services/sales";
+import { issue, receive, sum, transfer } from "@/services/stock";
 
 if (!process.env.DATABASE_URL?.includes("test")) throw new Error("Tests erase data. Point DATABASE_URL at a database with 'test' in its name.");
 const db = getDb();
 let who: Record<Role, User>;
+let store: { id: number; name: string }, depot: { id: number; name: string };
 const bySku = async (sku: string) => (await db.select().from(items).where(eq(items.sku, sku)))[0]!;
 const booksAgree = async () => expect((await reconcile()).filter((c) => !c.ok)).toEqual([]);
 
@@ -25,6 +26,7 @@ beforeEach(async () => {
   await wipe();
   await seedDemo();
   who = Object.fromEntries((await db.select().from(users)).map((u) => [u.role, u])) as unknown as Record<Role, User>;
+  [store, depot] = (await db.select().from(warehouses).orderBy(warehouses.id)) as unknown as [typeof store, typeof depot];
 });
 afterAll(() => getPool().end());
 
@@ -36,7 +38,10 @@ describe("order to cash", () => {
     await transact(who.sales, (c) => confirmSale(c, so.id));
     await expect(transact(who.sales, (c) => deliverSale(c, so.id))).rejects.toThrow(/Not enough stock/);
     await transact(who.production, (c) => planSale(c, so.id));
-    await expect(transact(who.production, (c) => planSale(c, so.id))).rejects.toThrow(/not been planned/);
+    const open = async () => (await db.select().from(workOrders)).length + (await db.select().from(purchaseOrders)).length;
+    const planned = await open();
+    await transact(who.production, (c) => planSale(c, so.id));
+    expect(await open()).toBe(planned);
 
     for (const po of await db.select().from(purchaseOrders).orderBy(purchaseOrders.id)) {
       if (po.status === "draft") await transact(who.accounts, (c) => approvePurchase(c, po.id));
@@ -49,12 +54,107 @@ describe("order to cash", () => {
     await booksAgree();
     await transact(who.sales, (c) => deliverSale(c, so.id));
     const [inv] = await db.select().from(invoices).where(eq(invoices.salesOrderId, so.id));
-    expect(inv!.total).toBe(30 * bike.salePrice);
+    expect(inv!.net).toBe(30 * bike.salePrice);
+    expect(inv!.vat).toBe((30 * bike.salePrice * 15) / 100);
     await transact(who.accounts, (c) => payInvoice(c, inv!.id, inv!.total));
     await expect(transact(who.accounts, (c) => payInvoice(c, inv!.id, 1))).rejects.toThrow(/still open/);
     const [done] = await db.select().from(salesOrders).where(eq(salesOrders.id, so.id));
     expect(done!.cogs).toBeGreaterThan(0);
-    expect(done!.cogs).toBeLessThan(done!.total);
+    expect(done!.cogs).toBeLessThan(done!.net);
+    await booksAgree();
+  });
+});
+
+describe("warehouses and batches", () => {
+  it("moves stock without changing its value, and ships only from the order's own warehouse", async () => {
+    const bike = await bySku("DOEL-26");
+    const [so] = [await transact(who.sales, (c) => createSale(c, { customerId: 1, warehouseId: depot.id, dueDate: "2027-03-01", lines: [{ itemId: bike.id, qty: 2, unitPrice: 100 }] }))];
+    await transact(who.sales, (c) => confirmSale(c, so!.id));
+    await expect(transact(who.sales, (c) => deliverSale(c, so!.id))).rejects.toThrow(/Not enough stock in Port depot/);
+    await transact(who.production, (c) => transfer(c, { itemId: bike.id, qty: 2, fromId: store.id, toId: depot.id }));
+    expect(await bySku("DOEL-26")).toEqual(bike);
+    await transact(who.sales, (c) => deliverSale(c, so!.id));
+    await booksAgree();
+  });
+  it("uses the batch that expires first and never an expired one", async () => {
+    const [glue] = await db.insert(items).values({ sku: "GLUE", name: "Glue", kind: "raw", uom: "ml" }).returning();
+    const add = (qty: number, expiresOn: string) => transact(who.admin, (c) => receive(c, [{ itemId: glue!.id, qty, value: qty * 10, expiresOn }], store.id, "T", "in"));
+    const [late] = await add(10, "2999-01-01"); const [soon] = await add(10, "2998-01-01"); const [gone] = await add(10, "2020-01-01");
+    await transact(who.admin, (c) => issue(c, [{ itemId: glue!.id, qty: 15 }], store, "T", "out"));
+    const left = new Map((await db.select().from(stockLevels)).map((l) => [l.lotId, l.qty]));
+    expect([left.get(soon!), left.get(late!), left.get(gone!)]).toEqual([0, 5, 10]);
+    await expect(transact(who.admin, (c) => issue(c, [{ itemId: glue!.id, qty: 6 }], store, "T", "out"))).rejects.toThrow(/Not enough/);
+  });
+});
+
+describe("partial deliveries, returns and VAT", () => {
+  it("ships in parts, takes goods back, and credits to the paisa", async () => {
+    const bike = await bySku("DOEL-26");
+    const so = await transact(who.sales, (c) => createSale(c, { customerId: 1, dueDate: "2027-03-01", lines: [{ itemId: bike.id, qty: 4, unitPrice: 33333 }] }));
+    await transact(who.sales, (c) => confirmSale(c, so.id));
+    const [line] = await db.select().from(salesLines).where(eq(salesLines.orderId, so.id));
+    const part = (qty: number, seen: number) => transact(who.sales, (c) => deliverSale(c, so.id, new Map([[line!.id, qty]]), seen));
+    await expect(part(5, 0)).rejects.toThrow(/still open/);
+    await part(3, 0);
+    await expect(part(1, 0)).rejects.toThrow(/since you opened/);
+    expect((await db.select().from(salesOrders).where(eq(salesOrders.id, so.id)))[0]!.status).toBe("confirmed");
+    await part(1, 3);
+    expect((await db.select().from(salesOrders).where(eq(salesOrders.id, so.id)))[0]!.status).toBe("delivered");
+    await booksAgree();
+
+    const [inv] = await db.select().from(invoices).where(eq(invoices.salesOrderId, so.id)).orderBy(invoices.id);
+    await transact(who.accounts, (c) => payInvoice(c, inv!.id, inv!.total - 100));
+    const [shipped] = await db.select().from(deliveryLines).where(eq(deliveryLines.salesLineId, line!.id)).orderBy(deliveryLines.id);
+    const back = (qty: number, restock: boolean) => transact(who.sales, (c) => returnSale(c, { deliveryLineId: shipped!.id, qty, restock, reason: "test" }));
+    const stock = (await bySku("DOEL-26")).qtyOnHand;
+    await back(1, true); await back(1, false); await back(1, true);
+    await expect(back(1, true)).rejects.toThrow(/can still come back/);
+    expect((await bySku("DOEL-26")).qtyOnHand).toBe(stock + 2);
+    const [after] = await db.select().from(invoices).where(eq(invoices.id, inv!.id));
+    expect(after).toMatchObject({ paid: 0, credited: inv!.total, baseSettled: inv!.baseTotal });
+    await booksAgree();
+  });
+  it("receives in parts and returns a batch to the supplier", async () => {
+    const seat = await bySku("SEAT");
+    const po = await transact(who.purchasing, (c) => createPurchase(c, { supplierId: 7, lines: [{ itemId: seat.id, qty: 10, unitPrice: 45001 }] }));
+    await transact(who.accounts, (c) => approvePurchase(c, po.id));
+    const [line] = await db.select().from(purchaseLines).where(eq(purchaseLines.orderId, po.id));
+    await transact(who.purchasing, (c) => receivePurchase(c, po.id, new Map([[line!.id, 4]]), 0, new Map([[line!.id, { supplierBatch: "B7" }]])));
+    const [got] = await db.select({ rl: receiptLines, lot: lots }).from(receiptLines).innerJoin(receipts, eq(receipts.id, receiptLines.receiptId)).innerJoin(lots, eq(lots.id, receiptLines.lotId)).where(eq(receipts.orderId, po.id));
+    expect(got!.lot.supplierBatch).toBe("B7");
+    await transact(who.purchasing, (c) => returnPurchase(c, { receiptLineId: got!.rl.id, qty: 4, reason: "test" }));
+    const [bill] = await db.select().from(invoices).where(eq(invoices.purchaseOrderId, po.id));
+    expect(openOn(bill!)).toBe(0);
+    await booksAgree();
+  });
+  it("settles a month of VAT once and clears both accounts for it", async () => {
+    await expect(transact(who.accounts, (c) => settleVat(c, new Date().toISOString().slice(0, 7)))).rejects.toThrow(/has ended/);
+    const later = new Date(Date.now() + 45 * 86_400_000);
+    const month = new Date(Date.now()).toISOString().slice(0, 7);
+    const settle = () => transact(who.accounts, (c) => settleVat(c, month), later);
+    await settle();
+    await expect(settle()).rejects.toThrow(/already settled/);
+    const net = (code: string, all: { code: string; net: number }[]) => all.find((b) => b.code === code)!.net;
+    expect(net("2200", await balances())).toBe(0);
+    await booksAgree();
+  });
+});
+
+describe("currencies", () => {
+  it("books the exchange difference and still clears the invoice exactly", async () => {
+    const bike = await bySku("DOEL-26");
+    const [shop] = await db.select().from(parties).where(eq(parties.currency, "EUR"));
+    const so = await transact(who.sales, (c) => createSale(c, { customerId: shop!.id, dueDate: "2027-03-01", lines: [{ itemId: bike.id, qty: 1, unitPrice: 10_333 }] }));
+    await transact(who.sales, (c) => confirmSale(c, so.id));
+    await transact(who.sales, (c) => deliverSale(c, so.id));
+    const [inv] = await db.select().from(invoices).where(eq(invoices.salesOrderId, so.id));
+    expect(inv).toMatchObject({ currency: "EUR", vat: 0, total: 10_333 });
+    const fx = async () => (await balances()).find((b) => b.code === "4900")!.net;
+    const before = await fx();
+    await transact(who.accounts, (c) => setRate(c, "EUR", inv!.rate + 2_000_000));
+    for (const amount of [3_333, 3_500, 3_500]) await transact(who.accounts, (c) => payInvoice(c, inv!.id, amount));
+    expect(await fx()).toBeGreaterThan(before + 20_600);
+    expect((await db.select().from(invoices).where(eq(invoices.id, inv!.id)))[0]!.baseSettled).toBe(inv!.baseTotal);
     await booksAgree();
   });
 });
@@ -72,7 +172,7 @@ describe("concurrency", () => {
     const seat = await bySku("SEAT");
     const each = Math.ceil(seat.qtyOnHand / 5);
     const results = await Promise.allSettled(Array.from({ length: 12 }, () =>
-      transact(who.admin, (c) => issue(c, [{ itemId: seat.id, qty: each }], "T", "test"))));
+      transact(who.admin, (c) => issue(c, [{ itemId: seat.id, qty: each }], store, "T", "test"))));
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(Math.floor(seat.qtyOnHand / each));
     expect((await bySku("SEAT")).qtyOnHand).toBe(seat.qtyOnHand % each);
   });
@@ -87,9 +187,9 @@ describe("concurrency", () => {
 describe("costing", () => {
   it("leaves no value behind when the last unit goes out", async () => {
     const [part] = await db.insert(items).values({ sku: "T1", name: "Test part", kind: "raw", uom: "pcs" }).returning();
-    await transact(who.admin, (c) => receive(c, [{ itemId: part!.id, qty: 3, value: 100 }], "T", "in"));
+    await transact(who.admin, (c) => receive(c, [{ itemId: part!.id, qty: 3, value: 100 }], store.id, "T", "in"));
     const costs = [];
-    for (let i = 0; i < 3; i++) costs.push(await transact(who.admin, (c) => issue(c, [{ itemId: part!.id, qty: 1 }], "T", "out")));
+    for (let i = 0; i < 3; i++) costs.push(sum(await transact(who.admin, (c) => issue(c, [{ itemId: part!.id, qty: 1 }], store, "T", "out"))));
     expect(costs.reduce((a, b) => a + b)).toBe(100);
     expect(await bySku("T1")).toMatchObject({ qtyOnHand: 0, stockValue: 0 });
   });

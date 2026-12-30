@@ -1,20 +1,28 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { OrderForm } from "@/components/forms";
 import { Crumbs, Head } from "@/components/ui";
-import { getDb, items, parties } from "@/db";
+import { currencies, getDb, items, parties, warehouses } from "@/db";
+import { addDays, isoDate } from "@/lib/format";
+import { getI18n, pageTitle } from "@/lib/i18n/server";
 import { allow } from "@/lib/session";
 
-export const metadata = { title: "New purchase order" };
+export const generateMetadata = pageTitle("New purchase order");
+
 export default async function NewPurchase() {
   await allow("purchasing.write");
+  const { t } = await getI18n();
   const db = getDb();
-  const suppliers = await db.select().from(parties).where(eq(parties.kind, "supplier")).orderBy(asc(parties.name));
-  const materials = await db.select().from(items).where(eq(items.kind, "raw")).orderBy(asc(items.name));
+  const [who, what, where] = await Promise.all([
+    db.select({ id: parties.id, name: parties.name, currency: parties.currency, chargesVat: parties.chargesVat, rate: currencies.rate }).from(parties)
+      .innerJoin(currencies, eq(currencies.code, parties.currency)).where(eq(parties.kind, "supplier")).orderBy(asc(parties.name)),
+    db.select({ id: items.id, name: items.name, uom: items.uom, price: items.buyPrice, vatRate: items.vatRate }).from(items).where(eq(items.kind, "raw")).orderBy(asc(items.name)),
+    db.select({ id: warehouses.id, name: warehouses.name }).from(warehouses).orderBy(desc(warehouses.isFactory), asc(warehouses.name)),
+  ]);
   return (
     <>
-      <Crumbs href="/purchasing" label="Purchase orders" here="New" />
-      <Head title="New purchase order">Accounts has to approve it before the goods can be received.</Head>
-      <section><OrderForm kind="purchase" parties={suppliers} items={materials.map((p) => ({ id: p.id, name: p.name, uom: p.uom, price: p.buyPrice }))} /></section>
+      <Crumbs href="/purchasing" label={t("Purchase orders")} here={t("New")} />
+      <Head title={t("New purchase order")}>{t("Accounts has to approve it before the goods can be received.")}</Head>
+      <section><OrderForm kind="purchase" due={isoDate(addDays(new Date(), 7))} parties={who} items={what} warehouses={where} /></section>
     </>
   );
 }

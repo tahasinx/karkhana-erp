@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+test.use({ locale: "en-GB" });
+
 async function enterAs(page: Page, job: string) {
   await page.context().clearCookies();
   await page.goto("/login");
@@ -25,6 +27,11 @@ test("an order passes from sales to production to accounts", async ({ page }) =>
   await page.goto(order);
   await page.getByRole("button", { name: "Plan production and purchasing" }).click();
   await expect(page.getByRole("link", { name: /^WO-/ }).first()).toBeVisible();
+
+  await page.getByRole("textbox", { name: /^Quantity, Doel/ }).fill("1");
+  await page.getByRole("button", { name: "Deliver and invoice" }).click();
+  await expect(page.getByText("Partly delivered")).toBeVisible();
+  await expect(page.getByText(/^DN-/)).toBeVisible();
 
   await enterAs(page, "Accounts");
   await page.goto("/money");
@@ -54,4 +61,22 @@ test("the landing page leads to sign in, and search finds documents", async ({ p
   await page.getByRole("textbox", { name: "Search" }).fill("spoke");
   await page.getByRole("link", { name: /Spoke with nipple/ }).click();
   await expect(page.getByRole("heading", { name: "Spoke with nipple" })).toBeVisible();
+});
+
+test("the whole interface switches to Bangla and back", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "বাংলা" }).click();
+  await expect(page.getByRole("heading", { name: "এক অর্ডারেই চলুক পুরো কারখানা" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "bn");
+  await page.goto("/login");
+  await page.getByRole("button", { name: "হিসাব বিভাগ", exact: true }).click();
+  await page.getByRole("button", { name: "সাইন ইন" }).click();
+  await expect(page.getByRole("heading", { name: "ড্যাশবোর্ড" })).toBeVisible();
+  await page.goto("/money");
+  const row = page.getByRole("row").filter({ hasText: "Uttara Kids Mart" }).first();
+  await row.getByRole("textbox").fill("৯৯,৯৯,৯৯,৯৯৯");
+  await row.getByRole("button", { name: "প্রাপ্তি লিখুন" }).click();
+  await expect(row.getByRole("alert")).toContainText("বাকি আছে");
+  await page.getByRole("button", { name: "English" }).click();
+  await expect(page.getByRole("heading", { name: "Money" })).toBeVisible();
 });

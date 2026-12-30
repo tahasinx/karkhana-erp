@@ -1,21 +1,28 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { OrderForm } from "@/components/forms";
 import { Crumbs, Head } from "@/components/ui";
-import { getDb, items, parties } from "@/db";
+import { currencies, getDb, items, parties, warehouses } from "@/db";
 import { addDays, isoDate } from "@/lib/format";
+import { getI18n, pageTitle } from "@/lib/i18n/server";
 import { allow } from "@/lib/session";
 
-export const metadata = { title: "New sales order" };
+export const generateMetadata = pageTitle("New sales order");
+
 export default async function NewSale() {
   await allow("sales.write");
+  const { t } = await getI18n();
   const db = getDb();
-  const customers = await db.select().from(parties).where(eq(parties.kind, "customer")).orderBy(asc(parties.name));
-  const products = await db.select().from(items).where(eq(items.kind, "finished")).orderBy(asc(items.name));
+  const [who, what, where] = await Promise.all([
+    db.select({ id: parties.id, name: parties.name, currency: parties.currency, chargesVat: parties.chargesVat, rate: currencies.rate }).from(parties)
+      .innerJoin(currencies, eq(currencies.code, parties.currency)).where(eq(parties.kind, "customer")).orderBy(asc(parties.name)),
+    db.select({ id: items.id, name: items.name, uom: items.uom, price: items.salePrice, vatRate: items.vatRate }).from(items).where(eq(items.kind, "finished")).orderBy(asc(items.name)),
+    db.select({ id: warehouses.id, name: warehouses.name }).from(warehouses).orderBy(desc(warehouses.isFactory), asc(warehouses.name)),
+  ]);
   return (
     <>
-      <Crumbs href="/sales" label="Sales orders" here="New" />
-      <Head title="New sales order">It is saved as a draft. Nothing is made or bought until the order is confirmed.</Head>
-      <section><OrderForm kind="sale" due={isoDate(addDays(new Date(), 14))} parties={customers} items={products.map((p) => ({ id: p.id, name: p.name, uom: p.uom, price: p.salePrice }))} /></section>
+      <Crumbs href="/sales" label={t("Sales orders")} here={t("New")} />
+      <Head title={t("New sales order")}>{t("It is saved as a draft. Nothing is made or bought until the order is confirmed.")}</Head>
+      <section><OrderForm kind="sale" due={isoDate(addDays(new Date(), 14))} parties={who} items={what} warehouses={where} /></section>
     </>
   );
 }

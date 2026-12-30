@@ -1,15 +1,19 @@
+import { m } from "@/lib/i18n/message";
 import { and, eq } from "drizzle-orm";
 import { bomLines, items, workOrders } from "@/db";
 import { RuleError } from "@/lib/errors";
+import { isoDate, shiftDate } from "@/lib/format";
 import { ACC, audit, nextNo, post, require, type Ctx } from "./context";
-import { issue, receive } from "./stock";
+import { factory, issue, receive, sum, warehouse } from "./stock";
 
 export async function createWork(ctx: Ctx, input: { productId: number; qty: number }) {
   require(ctx, "production.write");
   const bom = await ctx.tx.select().from(bomLines).where(eq(bomLines.productId, input.productId));
   if (!bom.length) throw new RuleError("Choose an item that has a bill of materials.");
+  const [product] = await ctx.tx.select().from(items).where(eq(items.id, input.productId));
+  const site = await factory(ctx);
   const no = await nextNo(ctx, "WO");
-  const [wo] = await ctx.tx.insert(workOrders).values({ no, ...input, createdBy: ctx.user.id, createdAt: ctx.at }).returning();
+  const [wo] = await ctx.tx.insert(workOrders).values({ no, ...input, warehouseId: site.id, dueOn: shiftDate(isoDate(ctx.at), product!.makeDays), createdBy: ctx.user.id, createdAt: ctx.at }).returning();
   await audit(ctx, no, "Created the work order");
   return wo!;
 }
@@ -21,7 +25,8 @@ export async function releaseWork(ctx: Ctx, id: number) {
     .where(and(eq(workOrders.id, id), eq(workOrders.status, "planned"))).returning();
   if (!wo) throw new RuleError("Only a planned work order can be started.");
   const bom = await ctx.tx.select().from(bomLines).where(eq(bomLines.productId, wo.productId));
-  const materialCost = await issue(ctx, bom.map((l) => ({ itemId: l.componentId, qty: l.qty * wo.qty })), wo.no, "Issued to the shop floor");
+  const site = await warehouse(ctx, wo.warehouseId);
+  const materialCost = sum(await issue(ctx, bom.map((l) => ({ itemId: l.componentId, qty: l.qty * wo.qty })), site, wo.no, "Issued to the shop floor"));
   await ctx.tx.update(workOrders).set({ materialCost }).where(eq(workOrders.id, id));
   await post(ctx, wo.no, "Materials issued to production", [
     { account: ACC.wip, debit: materialCost }, { account: ACC.stock, credit: materialCost },
@@ -38,8 +43,8 @@ export async function completeWork(ctx: Ctx, id: number) {
   const labourCost = product!.labourCost * wo.qty;
   const value = wo.materialCost + labourCost;
   await ctx.tx.update(workOrders).set({ labourCost }).where(eq(workOrders.id, id));
-  await receive(ctx, [{ itemId: wo.productId, qty: wo.qty, value }], wo.no, "Finished on the shop floor");
-  await post(ctx, wo.no, `Finished ${wo.qty} × ${product!.name}`, [
+  await receive(ctx, [{ itemId: wo.productId, qty: wo.qty, value }], wo.warehouseId, wo.no, "Finished on the shop floor");
+  await post(ctx, wo.no, m("Finished {n} × {item}", { n: wo.qty, item: product!.name }), [
     { account: ACC.stock, debit: value }, { account: ACC.wip, credit: wo.materialCost },
     { account: ACC.labourAbsorbed, credit: labourCost },
   ]);

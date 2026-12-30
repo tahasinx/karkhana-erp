@@ -1,34 +1,47 @@
 import { asc, eq, sql } from "drizzle-orm";
-import { Scale } from "lucide-react";
+import { Coins, Percent, Scale } from "lucide-react";
 import Link from "next/link";
 import { pay } from "@/app/actions";
 import { PayForm } from "@/components/forms";
 import { Empty, Head, Slip, Status } from "@/components/ui";
 import { getDb, invoices, parties } from "@/db";
-import { isoDate, showDate, taka } from "@/lib/format";
+import { isoDate } from "@/lib/format";
+import { k } from "@/lib/i18n";
+import { getI18n, pageTitle } from "@/lib/i18n/server";
+import { can } from "@/lib/permissions";
 import { allow } from "@/lib/session";
+import { openOn } from "@/services/money";
 
-export const metadata = { title: "Money" };
+export const generateMetadata = pageTitle("Money");
+const GROUPS = [
+  { kind: "receivable", title: k("Customers owe us"), doc: k("Invoice"), who: k("Customer"), label: k("Record payment") },
+  { kind: "payable", title: k("We owe suppliers"), doc: k("Bill"), who: k("Supplier"), label: k("Pay") },
+] as const;
+
 export default async function Money() {
-  await allow("money.read");
+  const user = await allow("money.read");
+  const { t, cash, date } = await getI18n();
   const today = isoDate(new Date());
   const rows = await getDb().select({ i: invoices, party: parties.name }).from(invoices).innerJoin(parties, eq(parties.id, invoices.partyId))
-    .where(sql`${invoices.paid} < ${invoices.total}`).orderBy(asc(invoices.dueDate));
-  const groups = [["receivable", "Customers owe us", "Record payment"], ["payable", "We owe suppliers", "Pay"]] as const;
+    .where(sql`${invoices.paid} + ${invoices.credited} < ${invoices.total}`).orderBy(asc(invoices.dueDate), asc(invoices.id));
   return (
     <>
-      <Head title="Money" action={<Link className="btn quiet" href="/money/ledger"><Scale size={16} aria-hidden />Open the books</Link>} />
-      {groups.map(([kind, title, label]) => {
-        const list = rows.filter((r) => r.i.kind === kind);
+      <Head title={t("Money")} action={<div className="tools">
+        <Link className="btn quiet" href="/money/vat"><Percent size={16} aria-hidden />{t("VAT")}</Link>
+        <Link className="btn quiet" href="/money/currencies"><Coins size={16} aria-hidden />{t("Currencies")}</Link>
+        <Link className="btn quiet" href="/money/ledger"><Scale size={16} aria-hidden />{t("Open the books")}</Link></div>} />
+      {GROUPS.map((g) => {
+        const list = rows.filter((r) => r.i.kind === g.kind);
         return (
-          <section key={kind}><div className="card-top"><h2>{title}</h2><strong>{taka(list.reduce((s, { i }) => s + i.total - i.paid, 0))}</strong></div>
-            {list.length === 0 ? <Empty>Nothing is open.</Empty> : (
+          <section key={g.kind}><div className="card-top"><h2>{t(g.title)}</h2><strong>{cash(list.reduce((s, { i }) => s + i.baseTotal - i.baseSettled, 0))}</strong></div>
+            {list.length === 0 ? <Empty>{t("Nothing is open.")}</Empty> : (
               <div className="scroll framed"><table>
-                <thead><tr><th>{kind === "receivable" ? "Invoice" : "Bill"}</th><th>{kind === "receivable" ? "Customer" : "Supplier"}</th><th>Due</th><th>Status</th><th className="num">Total</th><th className="num">Still open</th><th className="num">Payment, ৳</th></tr></thead>
+                <thead><tr><th>{t(g.doc)}</th><th>{t(g.who)}</th><th>{t("Due")}</th><th>{t("Status")}</th><th className="num">{t("Total")}</th><th className="num">{t("Still open")}</th>{can(user, "money.write") && <th className="num">{t("Payment")}</th>}</tr></thead>
                 <tbody>{list.map(({ i, party }) => (
                   <tr key={i.id}><td><Slip kind="money" no={i.no} href={i.salesOrderId ? `/sales/${i.salesOrderId}` : `/purchasing/${i.purchaseOrderId}`} /></td><td>{party}</td>
-                    <td className={`date ${i.dueDate < today ? "alert" : ""}`}>{showDate(i.dueDate)}</td><td><Status value={i.dueDate < today ? "overdue" : "open"} /></td><td className="num">{taka(i.total)}</td><td className="num">{taka(i.total - i.paid)}</td>
-                    <td><PayForm action={pay} id={i.id} open={i.total - i.paid} label={label} /></td></tr>
+                    <td className={`date ${i.dueDate < today ? "alert" : ""}`}>{date(i.dueDate)}</td><td><Status value={i.dueDate < today ? "overdue" : "open"} /></td>
+                    <td className="num">{cash(i.total, i.currency)}{i.credited > 0 && <small>{t("{amount} credited", { amount: { cash: i.credited, currency: i.currency } })}</small>}</td><td className="num">{cash(openOn(i), i.currency)}</td>
+                    {can(user, "money.write") && <td><PayForm action={pay} id={i.id} open={openOn(i)} label={t(g.label)} currency={i.currency} /></td>}</tr>
                 ))}</tbody>
               </table></div>
             )}

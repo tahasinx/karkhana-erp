@@ -1,3 +1,4 @@
+import { m } from "@/lib/i18n/message";
 import { and, eq, lte } from "drizzle-orm";
 import { employees, leaveRequests, payrollLines, payrollRuns } from "@/db";
 import { RuleError } from "@/lib/errors";
@@ -16,14 +17,14 @@ export async function decideLeave(ctx: Ctx, id: number, status: "approved" | "re
   const [leave] = await ctx.tx.update(leaveRequests).set({ status })
     .where(and(eq(leaveRequests.id, id), eq(leaveRequests.status, "pending"))).returning();
   if (!leave) throw new RuleError("This request has already been decided.");
-  await audit(ctx, `LEAVE-${id}`, `${status === "approved" ? "Approved" : "Rejected"} leave`);
+  await audit(ctx, `LEAVE-${id}`, status === "approved" ? "Approved leave" : "Rejected leave");
 }
 
 export async function runPayroll(ctx: Ctx, month: string) {
   require(ctx, "people.write");
   if (month > isoDate(ctx.at).slice(0, 7)) throw new RuleError("Payroll cannot be run for a future month.");
   const [done] = await ctx.tx.select().from(payrollRuns).where(eq(payrollRuns.month, month));
-  if (done) throw new RuleError(`Payroll for ${month} has already been run as ${done.no}.`);
+  if (done) throw new RuleError(m("Payroll for {month} has already been run as {no}.", { month: { month }, no: done.no }));
   const { last, days } = monthBounds(month);
   const staff = await ctx.tx.select().from(employees).where(lte(employees.joinedOn, last));
   if (!staff.length) throw new RuleError("Nobody was employed in that month.");
@@ -40,8 +41,8 @@ export async function runPayroll(ctx: Ctx, month: string) {
   const no = await nextNo(ctx, "PAY");
   const [run] = await ctx.tx.insert(payrollRuns).values({ no, month, total: net, createdAt: ctx.at }).returning();
   await ctx.tx.insert(payrollLines).values(lines.map((l) => ({ ...l, runId: run!.id })));
-  await post(ctx, no, `Salaries for ${month}`, [{ account: ACC.salaries, debit: net }, { account: ACC.salariesPayable, credit: net }]);
-  await audit(ctx, no, `Ran payroll for ${month}`);
+  await post(ctx, no, m("Salaries for {month}", { month: { month } }), [{ account: ACC.salaries, debit: net }, { account: ACC.salariesPayable, credit: net }]);
+  await audit(ctx, no, m("Ran payroll for {month}", { month: { month } }));
   return run!;
 }
 
@@ -50,7 +51,7 @@ export async function payPayroll(ctx: Ctx, id: number) {
   const [run] = await ctx.tx.update(payrollRuns).set({ status: "paid" })
     .where(and(eq(payrollRuns.id, id), eq(payrollRuns.status, "posted"))).returning();
   if (!run) throw new RuleError("This payroll has already been paid.");
-  await post(ctx, run.no, `Salaries paid for ${run.month}`, [
+  await post(ctx, run.no, m("Salaries paid for {month}", { month: { month: run.month } }), [
     { account: ACC.salariesPayable, debit: run.total }, { account: ACC.cash, credit: run.total },
   ]);
   await audit(ctx, run.no, "Paid salaries");
