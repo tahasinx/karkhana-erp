@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build && cp -r .next/static .next/standalone/.next/static",
+    "build": "next build && cp -r public .next/standalone/public && cp -r .next/static .next/standalone/.next/static",
     "start": "node .next/standalone/server.js",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
@@ -19,9 +19,10 @@
     "db:seed": "tsx --env-file-if-exists=.env scripts/seed.ts"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "^6.0.1",
+    "@fontsource-variable/geist": "^6.0.1",
     "@fontsource/hind-siliguri": "^6.0.0",
     "drizzle-orm": "^0.45.4",
+    "lucide-react": "^1.97.0",
     "next": "^16.5.3",
     "pg": "^8.23.1",
     "react": "^19.3.1",

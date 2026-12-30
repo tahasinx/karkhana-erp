@@ -30,5 +30,5 @@ export async function currentUser() {
 }
 export async function allow(permission: Permission) {
   const user = await currentUser();
-  return can(user, permission) ? user : redirect("/");
+  return can(user, permission) ? user : redirect("/dashboard");
 }

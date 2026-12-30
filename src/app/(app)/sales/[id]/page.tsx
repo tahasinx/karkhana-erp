@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { StepButton } from "@/components/forms";
-import { Chain, History, Status } from "@/components/ui";
+import { Chain, Crumbs, DocTitle, History, Status, Steps } from "@/components/ui";
 import { getDb, invoices, items, parties, purchaseOrders, salesLines, salesOrders, workOrders } from "@/db";
 import { count, showDate, taka } from "@/lib/format";
 import { can } from "@/lib/permissions";
@@ -26,8 +26,11 @@ export default async function Sale({ params }: { params: Promise<{ id: string }>
   const margin = o.cogs !== null && can(user, "money.read");
   return (
     <>
-      <article className="sheet k-sales">
-        <div className="sheet-top"><div><p>Sales order</p><h1 className="docno">{o.no}</h1></div><Status value={o.status} /></div>
+      <Crumbs href="/sales" label="Sales orders" here={o.no} />
+      <div className="cols">
+      <article className="sheet">
+        <div className="sheet-top"><DocTitle kind="sales" type="Sales order" no={o.no} /><Status value={o.status} /></div>
+        {o.status !== "cancelled" && <Steps names={["Drafted", "Confirmed", "Planned", "Delivered"]} done={o.status === "delivered" ? 4 : o.status === "draft" ? 1 : o.plannedAt ? 3 : 2} />}
         <dl className="facts">
           <div><dt>Customer</dt><dd>{customer.name}</dd><dd className="muted small">{customer.city}, {customer.phone}</dd></div>
           <div><dt>Ordered</dt><dd>{showDate(o.createdAt)}</dd></div>
@@ -51,12 +54,15 @@ export default async function Sale({ params }: { params: Promise<{ id: string }>
           {o.status === "confirmed" && can(user, "sales.deliver") && <StepButton name="deliverSale" id={id} label="Deliver and invoice" quiet={!enough} />}
         </div>
       </article>
+      <div className="side">
       <Chain title="What this order set in motion" links={[
         ...buys.map(({ p, name }) => ({ kind: "purchase" as const, no: p.no, href: `/purchasing/${p.id}`, what: `Buy from ${name}, ${taka(p.total)}`, status: p.status })),
         ...work.map(({ w, name }) => ({ kind: "work" as const, no: w.no, href: `/production/${w.id}`, what: `Make ${count(w.qty)} × ${name}`, status: w.status })),
-        ...inv.map((i) => ({ kind: "money" as const, no: i.no, href: "/money", what: `Invoice for ${taka(i.total)}`, status: i.paid === i.total ? "paid" : `${taka(i.total - i.paid)} open` })),
+        ...inv.map((i) => ({ kind: "money" as const, no: i.no, href: "/money", what: `Invoice for ${taka(i.total)}`, status: i.paid === i.total ? "paid" : "open" })),
       ]} />
       <History rows={history} />
+      </div>
+      </div>
     </>
   );
 }

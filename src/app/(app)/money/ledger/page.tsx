@@ -1,6 +1,7 @@
 import { desc, eq, inArray } from "drizzle-orm";
+import { Download } from "lucide-react";
 import { Fragment } from "react";
-import { Head } from "@/components/ui";
+import { Crumbs, Head, Status } from "@/components/ui";
 import { accounts, getDb, journalEntries, journalLines } from "@/db";
 import { showTime, taka } from "@/lib/format";
 import { allow } from "@/lib/session";
@@ -28,10 +29,11 @@ export default async function Ledger() {
   const bad = checks.filter((c) => !c.ok).length;
   return (
     <>
-      <Head title="The books" action={<a className="btn quiet" href="/api/export/journal">Download journal (CSV)</a>} />
+      <Crumbs href="/money" label="Money" here="The books" />
+      <Head title="The books" action={<a className="btn quiet" href="/api/export/journal"><Download size={16} aria-hidden />Download journal (CSV)</a>} />
       <section>
         <h2>{bad === 0 ? "Every check agrees" : `${bad} of ${checks.length} checks disagree`}</h2>
-        <div className="scroll"><table><tbody>{checks.map((c) => <tr key={c.name}><td>{c.name}</td><td className="num">{taka(c.ledger)}</td><td className={`num ${c.ok ? "good" : "alert"}`}>{c.ok ? "Agrees" : `Off by ${taka(c.ledger - c.source)}`}</td></tr>)}</tbody></table></div>
+        <div className="scroll"><table><tbody>{checks.map((c) => <tr key={c.name}><td>{c.name}</td><td className="num">{taka(c.ledger)}</td><td className="num"><Status value={c.ok ? "ok" : "overdue"} as={c.ok ? "Agrees" : `Off by ${taka(c.ledger - c.source)}`} /></td></tr>)}</tbody></table></div>
       </section>
       <div className="cols" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))" }}>
         <Statement title="Profit and loss" total="Profit so far" amount={profit} rows={[...of("income"), ...of("expense").map((e) => ({ ...e, net: -e.net }))]} />

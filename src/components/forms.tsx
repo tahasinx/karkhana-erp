@@ -1,4 +1,5 @@
 "use client";
+import { BadgeCheck, Ban, Banknote, CircleCheck, CirclePlay, ClipboardList, PackageCheck, Plus, Trash2, TriangleAlert, Truck, type LucideIcon } from "lucide-react";
 import { useActionState, useState, type ReactNode } from "react";
 import { createOrder, step, type State, type Step } from "@/app/actions";
 import { parseTaka, taka } from "@/lib/format";
@@ -6,17 +7,23 @@ import { parseTaka, taka } from "@/lib/format";
 type Action = (state: State, form: FormData) => Promise<State>;
 
 function Outcome({ state }: { state: State }) {
-  if (state.error) return <p role="alert" className="error">{state.error}</p>;
-  if (state.done) return <p role="status" className="done">{state.done}</p>;
+  if (state.error) return <p role="alert" className="error"><TriangleAlert size={16} aria-hidden />{state.error}</p>;
+  if (state.done) return <p role="status" className="done"><CircleCheck size={16} aria-hidden />{state.done}</p>;
   return null;
 }
 
+const STEP_ICON: Record<Step, LucideIcon> = {
+  confirmSale: BadgeCheck, cancelSale: Ban, planSale: ClipboardList, deliverSale: Truck, approvePurchase: BadgeCheck, cancelPurchase: Ban,
+  receivePurchase: PackageCheck, releaseWork: CirclePlay, completeWork: CircleCheck, cancelWork: Ban, approveLeave: BadgeCheck, rejectLeave: Ban, payPayroll: Banknote,
+};
+
 export function StepButton({ name, id, label, quiet }: { name: Step; id: number; label: string; quiet?: boolean }) {
   const [state, act, busy] = useActionState(step, {});
+  const Icon = STEP_ICON[name];
   return (
     <form action={act}>
       <input type="hidden" name="step" value={name} /><input type="hidden" name="id" value={id} />
-      <button className={quiet ? "quiet" : undefined} disabled={busy}>{label}</button>
+      <button className={quiet ? "quiet" : undefined} disabled={busy}><Icon size={16} aria-hidden />{label}</button>
       <Outcome state={state} />
     </form>
   );
@@ -83,10 +90,10 @@ export function OrderForm({ kind, parties, items, due }: { kind: "sale" | "purch
             <label className="field"><span>Quantity</span><input name="qty" inputMode="numeric" required value={l.qty} onChange={(e) => change(l.key, { qty: e.target.value })} /></label>
             <label className="field"><span>Price each, ৳</span><input name="price" inputMode="decimal" required value={l.price} onChange={(e) => change(l.key, { price: e.target.value })} /></label>
             <output>{taka(sum(l))}</output>
-            <button type="button" className="link" disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))}>Remove</button>
+            <button type="button" className="ghost icon" aria-label="Remove this item" disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))}><Trash2 size={16} aria-hidden /></button>
           </div>
         ))}
-        <div><button type="button" className="quiet" onClick={() => setLines((all) => [...all, { key: all.at(-1)!.key + 1, item: "", qty: "1", price: "" }])}>Add another item</button></div>
+        <div><button type="button" className="quiet" onClick={() => setLines((all) => [...all, { key: all.at(-1)!.key + 1, item: "", qty: "1", price: "" }])}><Plus size={16} aria-hidden />Add another item</button></div>
       </div>
       <p>Order total <strong>{taka(lines.reduce((s, l) => s + sum(l), 0))}</strong></p>
       <div><button disabled={busy}>{kind === "sale" ? "Create sales order" : "Create purchase order"}</button></div>

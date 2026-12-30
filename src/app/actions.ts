@@ -8,6 +8,7 @@ import type { User } from "@/lib/permissions";
 import { currentUser, endSession, startSession } from "@/lib/session";
 import { signIn } from "@/services/auth";
 import { transact, type Ctx } from "@/services/context";
+import { findDocuments } from "@/services/queries";
 import * as money from "@/services/money";
 import * as people from "@/services/people";
 import * as production from "@/services/production";
@@ -126,9 +127,15 @@ export async function login(_: State, form: FormData): Promise<State> {
     if (e instanceof RuleError || e instanceof z.ZodError) return { error: e instanceof RuleError ? e.message : "Enter your email and password." };
     throw e;
   }
-  redirect("/");
+  redirect("/dashboard");
 }
 export async function logout() {
   await endSession();
   redirect("/login");
+}
+
+/** Used by the command menu. Signed-in users only; money documents need the money role. */
+export async function search(text: string) {
+  const user = await currentUser();
+  return findDocuments(user, z.string().trim().max(60).parse(text));
 }

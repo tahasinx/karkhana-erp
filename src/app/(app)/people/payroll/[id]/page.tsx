@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { StepButton } from "@/components/forms";
-import { History, Status } from "@/components/ui";
+import { Crumbs, DocTitle, History, Status } from "@/components/ui";
 import { employees, getDb, payrollLines, payrollRuns } from "@/db";
 import { showDate, taka } from "@/lib/format";
 import { can } from "@/lib/permissions";
@@ -17,8 +17,10 @@ export default async function Payroll({ params }: { params: Promise<{ id: string
   const lines = await db.select({ l: payrollLines, e: employees }).from(payrollLines).innerJoin(employees, eq(employees.id, payrollLines.employeeId)).where(eq(payrollLines.runId, id)).orderBy(asc(employees.name));
   return (
     <>
-      <article className="sheet k-people">
-        <div className="sheet-top"><div><p>Payroll for {run.month}</p><h1 className="docno">{run.no}</h1></div><Status value={run.status} /></div>
+      <Crumbs href="/people" label="People" here={run.no} />
+      <div className="cols">
+      <article className="sheet">
+        <div className="sheet-top"><DocTitle kind="people" type={`Payroll for ${run.month}`} no={run.no} /><Status value={run.status} /></div>
         <div className="scroll"><table>
           <thead><tr><th>Employee</th><th className="num">Salary</th><th className="num">Unpaid days</th><th className="num">Deduction</th><th className="num">To pay</th></tr></thead>
           <tbody>{lines.map(({ l, e }) => <tr key={e.id}><td>{e.name}</td><td className="num">{taka(l.gross)}</td><td className="num">{l.unpaidDays || ""}</td><td className="num">{l.deduction ? taka(l.deduction) : ""}</td><td className="num">{taka(l.net)}</td></tr>)}</tbody>
@@ -26,7 +28,10 @@ export default async function Payroll({ params }: { params: Promise<{ id: string
         </table></div>
         {run.status === "posted" && can(user, "payroll.pay") && <div className="acts"><StepButton name="payPayroll" id={id} label="Pay salaries" /></div>}
       </article>
+      <div className="side">
       <History rows={await historyOf(run.no)} />
+      </div>
+      </div>
     </>
   );
 }

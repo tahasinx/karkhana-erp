@@ -5,21 +5,21 @@ async function enterAs(page: Page, job: string) {
   await page.goto("/login");
   await page.getByRole("button", { name: job, exact: true }).click();
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: /^Today/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 }
 
 test("an order passes from sales to production to accounts", async ({ page }) => {
   await enterAs(page, "Sales");
-  await expect(page.getByRole("link", { name: "Money" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Money", exact: true })).toHaveCount(0);
   await page.goto("/sales/new");
   await page.getByLabel("Customer").selectOption({ label: "Pedal House" });
-  await page.getByLabel("Item").selectOption({ label: "Doel Cargo 26 (pcs)" });
+  await page.getByRole("combobox", { name: "Item" }).selectOption({ label: "Doel Cargo 26 (pcs)" });
   await page.getByLabel("Quantity").fill("3");
   await page.getByRole("button", { name: "Create sales order" }).click();
   await expect(page.getByRole("heading", { name: /^SO-/ })).toBeVisible();
   const order = page.url();
   await page.getByRole("button", { name: "Confirm order" }).click();
-  await expect(page.getByText("Confirmed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Order confirmed.").or(page.locator(".sheet-top .state", { hasText: "Confirmed" }))).toBeVisible();
 
   await enterAs(page, "Production");
   await page.goto(order);
@@ -28,7 +28,7 @@ test("an order passes from sales to production to accounts", async ({ page }) =>
 
   await enterAs(page, "Accounts");
   await page.goto("/money");
-  const row = page.getByRole("row").filter({ hasText: "Uttara Kids Mart" });
+  const row = page.getByRole("row").filter({ hasText: "Uttara Kids Mart" }).first();
   await row.getByRole("textbox").fill("999999999");
   await row.getByRole("button", { name: "Record payment" }).click();
   await expect(row.getByRole("alert")).toContainText("still open");
@@ -42,5 +42,16 @@ test("pages stay closed to people without the role", async ({ page, request }) =
   expect((await request.get("/api/export/journal")).status()).toBe(401);
   await enterAs(page, "Sales");
   await page.goto("/money/ledger");
-  await expect(page).toHaveURL(/localhost:3000\/$/);
+  await expect(page).toHaveURL(/dashboard$/);
+});
+
+test("the landing page leads to sign in, and search finds documents", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Open the demo" }).first().click();
+  await expect(page).toHaveURL(/login/);
+  await enterAs(page, "Managing director");
+  await page.keyboard.press("Control+k");
+  await page.getByRole("textbox", { name: "Search" }).fill("spoke");
+  await page.getByRole("link", { name: /Spoke with nipple/ }).click();
+  await expect(page.getByRole("heading", { name: "Spoke with nipple" })).toBeVisible();
 });

@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { OrderForm } from "@/components/forms";
-import { Head } from "@/components/ui";
+import { Crumbs, Head } from "@/components/ui";
 import { getDb, items, parties } from "@/db";
 import { allow } from "@/lib/session";
 
@@ -12,8 +12,9 @@ export default async function NewPurchase() {
   const materials = await db.select().from(items).where(eq(items.kind, "raw")).orderBy(asc(items.name));
   return (
     <>
+      <Crumbs href="/purchasing" label="Purchase orders" here="New" />
       <Head title="New purchase order">Accounts has to approve it before the goods can be received.</Head>
-      <OrderForm kind="purchase" parties={suppliers} items={materials.map((p) => ({ id: p.id, name: p.name, uom: p.uom, price: p.buyPrice }))} />
+      <section><OrderForm kind="purchase" parties={suppliers} items={materials.map((p) => ({ id: p.id, name: p.name, uom: p.uom, price: p.buyPrice }))} /></section>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, lte, sql } from "drizzle-orm";
 import { hashPassword } from "@/lib/crypto";
 import { addDays, isoDate } from "@/lib/format";
 import type { Role, User } from "@/lib/permissions";
@@ -106,10 +106,10 @@ export async function seedDemo(now = new Date()) {
     ]);
   }, start);
 
-  const make = async (sku: string, qty: number, day: number) => {
+  const make = async (sku: string, qty: number, day: number, span = 3) => {
     const wo = await transact(who.production, (c) => createWork(c, { productId: id(sku), qty }), addDays(start, day));
-    await transact(who.production, (c) => releaseWork(c, wo.id), addDays(start, day + 1));
-    await transact(who.production, (c) => completeWork(c, wo.id), addDays(start, day + 3));
+    await transact(who.production, (c) => releaseWork(c, wo.id), addDays(start, day + span / 3));
+    await transact(who.production, (c) => completeWork(c, wo.id), addDays(start, day + span));
   };
   const sell = (customerId: number, lines: Record<string, number>, day: number, dueIn: number) =>
     transact(who.sales, async (c) => createSale(c, {
@@ -121,13 +121,14 @@ export async function seedDemo(now = new Date()) {
     const po = await transact(who.purchasing, (c) => createPurchase(c, {
       supplierId, lines: Object.entries(lines).map(([sku, qty]) => ({ itemId: id(sku), qty, unitPrice: item[sku]!.buyPrice })),
     }), addDays(start, day));
-    await transact(who.accounts, (c) => approvePurchase(c, po.id), addDays(start, day + 1));
-    await transact(who.purchasing, (c) => receivePurchase(c, po.id), addDays(start, day + 5));
+    await transact(who.accounts, (c) => approvePurchase(c, po.id), addDays(start, day + 0.3));
+    await transact(who.purchasing, (c) => receivePurchase(c, po.id), addDays(start, day + 1));
   };
-  const settle = async (share: number, day: number, kind: "receivable" | "payable") => {
-    for (const inv of await db.select().from(invoices).where(eq(invoices.kind, kind))) {
-      const amount = Math.floor((inv.total - inv.paid) * share);
-      if (amount > 0) await transact(who.accounts, (c) => payInvoice(c, inv.id, amount), addDays(start, day));
+  /** Pays everything that is at least two weeks old, in both directions. */
+  const settle = async (day: number) => {
+    const old = await db.select().from(invoices).where(lte(invoices.createdAt, addDays(start, day - 14))).orderBy(invoices.id);
+    for (const inv of old) {
+      if (inv.paid < inv.total) await transact(who.accounts, (c) => payInvoice(c, inv.id, inv.total - inv.paid), addDays(start, day));
     }
   };
 
@@ -139,32 +140,29 @@ export async function seedDemo(now = new Date()) {
     const so = await sell(customer, lines, day, 7);
     await confirm(so.id, day); await transact(who.sales, (c) => deliverSale(c, so.id), addDays(start, day + 4));
   }
-  await buy(parts, { "RIM-26": 60, HUB: 60, SPOKE: 2200, DRIVE: 20 }, 28);
-  await buy(rubber, { "TYRE-26": 60 }, 29);
-  await settle(1, 40, "receivable"); await settle(1, 42, "payable");
 
-  const staff = await db.insert(employees).values([
-    ["Nusrat Jahan", "Managing director", "Management", 45000], ["Imran Kabir", "Sales executive", "Sales", 24000],
-    ["Farida Akter", "Purchasing officer", "Purchasing", 23000], ["Abdul Hannan", "Production manager", "Production", 34000],
-    ["Sharmin Sultana", "Accountant", "Accounts", 27000], ["Rezaul Karim", "HR officer", "HR", 22000],
-    ["Jewel Rana", "Welder", "Production", 18000], ["Moyna Begum", "Wheel builder", "Production", 15000],
-    ["Sohel Mia", "Painter", "Production", 16000], ["Liton Das", "Assembler", "Production", 15000],
-  ].map(([name, title, department, salary]) => ({
-    name: name as string, title: title as string, department: department as string, salary: (salary as number) * T, joinedOn: "2024-02-01",
-  }))).returning();
-  const lastMonth = isoDate(addDays(new Date(`${isoDate(now).slice(0, 7)}-01T12:00:00+06:00`), -3)).slice(0, 7);
-  await transact(who.hr, async (c) => {
-    await requestLeave(c, { employeeId: staff[8]!.id, fromDate: `${lastMonth}-10`, toDate: `${lastMonth}-12`, paid: false, reason: "Family event" });
-    await requestLeave(c, { employeeId: staff[7]!.id, fromDate: isoDate(addDays(now, 6)), toDate: isoDate(addDays(now, 8)), paid: true, reason: "Annual leave" });
-    const [first] = await c.tx.select().from(leaveRequests).orderBy(leaveRequests.id).limit(1);
-    await decideLeave(c, first!.id, "approved");
-  }, addDays(now, -40));
-  const run = await transact(who.hr, (c) => runPayroll(c, lastMonth), now);
-  await transact(who.accounts, (c) => payPayroll(c, run.id), now);
+  // A weekly rhythm: buy exactly what a batch needs, build it, ship it.
+  const batches = [
+    [23, 16, 6, 8, meghna], [30, 20, 8, 6, rajshahi], [37, 14, 10, 10, pedal], [44, 24, 8, 12, uttara], [52, 26, 10, 8, meghna],
+  ] as const;
+  for (const [day, commuter, cargo, kids, customer] of batches) {
+    const big = commuter + cargo, bikes = big + kids;
+    await buy(tubes, { "TUBE-28": big * 480 + kids * 360 + cargo * 250, "PAINT-EN": big * 220 + kids * 170 }, day);
+    await buy(rubber, { "TYRE-26": big * 2, "TYRE-20": kids * 2 }, day);
+    await buy(parts, {
+      "RIM-26": big * 2, "RIM-20": kids * 2, SPOKE: big * 72 + kids * 56, HUB: bikes * 2, DRIVE: bikes, BRAKE: bikes, SEAT: bikes + cargo, BAR: bikes,
+    }, day);
+    for (const [sku, qty] of [["FRAME-26", big], ["FRAME-20", kids], ["WHEEL-26", big * 2], ["WHEEL-20", kids * 2]] as const) await make(sku, qty, day + 1.1, 1);
+    for (const [sku, qty] of [["SHAPLA-26", commuter], ["DOEL-26", cargo], ["TUNTUNI-20", kids]] as const) await make(sku, qty, day + 2.3, 1.5);
+    const so = await sell(customer, { "SHAPLA-26": commuter, "DOEL-26": cargo, "TUNTUNI-20": kids }, day + 4, 5);
+    await confirm(so.id, day + 4.1);
+    await transact(who.sales, (c) => deliverSale(c, so.id), addDays(start, day + 5));
+    await settle(day + 5.5);
+  }
 
   // Recent weeks: a mix of finished, moving and stuck work.
-  const late = await sell(uttara, { "TUNTUNI-20": 8 }, 48, 6);
-  await confirm(late.id, 48); await transact(who.sales, (c) => deliverSale(c, late.id), addDays(start, 51));
+  const late = await sell(uttara, { "TUNTUNI-20": 8 }, 50, 6);
+  await confirm(late.id, 50); await transact(who.sales, (c) => deliverSale(c, late.id), addDays(start, 51));
   const doel = await sell(pedal, { "DOEL-26": 5 }, 60, 9);
   await confirm(doel.id, 60);
   const big = await sell(rajshahi, { "SHAPLA-26": 40, "TUNTUNI-20": 12 }, 64, 18);
@@ -178,6 +176,25 @@ export async function seedDemo(now = new Date()) {
   const next = await sell(meghna, { "SHAPLA-26": 15, "DOEL-26": 4 }, 68, 25);
   await confirm(next.id, 68);
   await sell(uttara, { "TUNTUNI-20": 10 }, 69, 20);
+
+  const staff = await db.insert(employees).values([
+    ["Nusrat Jahan", "Managing director", "Management", 120000], ["Imran Kabir", "Sales executive", "Sales", 42000],
+    ["Farida Akter", "Purchasing officer", "Purchasing", 40000], ["Abdul Hannan", "Production manager", "Production", 58000],
+    ["Sharmin Sultana", "Accountant", "Accounts", 48000], ["Rezaul Karim", "HR officer", "HR", 38000],
+    ["Jewel Rana", "Welder", "Production", 26000], ["Moyna Begum", "Wheel builder", "Production", 22000],
+    ["Sohel Mia", "Painter", "Production", 23000], ["Liton Das", "Assembler", "Production", 21000],
+  ].map(([name, title, department, salary]) => ({
+    name: name as string, title: title as string, department: department as string, salary: (salary as number) * T, joinedOn: "2024-02-01",
+  }))).returning();
+  const lastMonth = isoDate(addDays(new Date(`${isoDate(now).slice(0, 7)}-01T12:00:00+06:00`), -3)).slice(0, 7);
+  await transact(who.hr, async (c) => {
+    await requestLeave(c, { employeeId: staff[8]!.id, fromDate: `${lastMonth}-10`, toDate: `${lastMonth}-12`, paid: false, reason: "Family event" });
+    await requestLeave(c, { employeeId: staff[7]!.id, fromDate: isoDate(addDays(now, 6)), toDate: isoDate(addDays(now, 8)), paid: true, reason: "Annual leave" });
+    const [first] = await c.tx.select().from(leaveRequests).orderBy(leaveRequests.id).limit(1);
+    await decideLeave(c, first!.id, "approved");
+  }, addDays(now, -40));
+  const run = await transact(who.hr, (c) => runPayroll(c, lastMonth), now);
+  await transact(who.accounts, (c) => payPayroll(c, run.id), now);
 }
 
 export async function wipe() {

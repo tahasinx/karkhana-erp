@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Empty } from "@/components/ui";
+import { Crumbs, DocTitle, Empty, Status } from "@/components/ui";
 import { bomLines, getDb, items, parties, stockMoves, users } from "@/db";
 import { count, showTime, taka } from "@/lib/format";
 import { can } from "@/lib/permissions";
@@ -23,8 +23,9 @@ export default async function Item({ params }: { params: Promise<{ id: string }>
   let running = i.qtyOnHand;
   return (
     <>
-      <article className="sheet k-stock">
-        <div className="sheet-top"><div><p>{i.sku}</p><h1>{i.name}</h1></div>{i.qtyOnHand < i.reorderLevel && <span className="state alert">Below reorder level</span>}</div>
+      <Crumbs href="/stock" label="Stock" here={i.name} />
+      <article className="sheet">
+        <div className="sheet-top"><DocTitle kind="stock" type={i.sku} no={i.name} /><Status value={i.qtyOnHand < i.reorderLevel ? "low" : "ok"} as={i.qtyOnHand < i.reorderLevel ? "Below reorder level" : undefined} /></div>
         <dl className="facts" style={{ marginBottom: 0 }}>
           <div><dt>In stock</dt><dd>{count(i.qtyOnHand)} {i.uom}</dd></div><div><dt>Reorder below</dt><dd>{count(i.reorderLevel)} {i.uom}</dd></div>
           {values && i.qtyOnHand > 0 && <div><dt>Average cost each</dt><dd>{taka(Math.round(i.stockValue / i.qtyOnHand))}</dd></div>}

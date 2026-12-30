@@ -4,7 +4,7 @@ An ERP for a manufacturing business. One order is followed from the customer, th
 
 *Karkhana* (কারখানা) is Bangla for factory. The demo company, a bicycle maker, is fictional.
 
-![A sales order and the documents it created](docs/order.png)
+![The dashboard](public/shots/dashboard-light.png)
 
 ## Try it
 
@@ -14,7 +14,7 @@ docker compose up --build
 
 Open http://localhost:3000 and pick a job on the sign-in page. Each role sees a different system.
 
-A good five-minute tour: open an unplanned order from **Today**, plan it, look at the work orders and purchase orders it created, then open **Money, Open the books**.
+A good five-minute tour: open an unplanned order from the **Dashboard**, plan it, look at the work orders and purchase orders it created, then open **Money, Open the books**.
 
 ## What it does
 
@@ -26,9 +26,10 @@ A good five-minute tour: open an unplanned order from **Today**, plan it, look a
 | Stock | Moving average costing, reorder levels, full movement history per item |
 | Money | Part payments, double-entry ledger, profit and loss, balance sheet, CSV export |
 | People | Employees, leave, monthly payroll with unpaid leave deducted |
+| Interface | Landing page, light and dark themes, phone layouts, search across every document with Ctrl K |
 | Control | Six roles, append-only activity record, books checked against documents |
 
-![The books, checked against the documents behind them](docs/books.png)
+![The books, checked against the documents behind them](public/shots/books-light.png)
 
 ## How it is built
 

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { StepButton } from "@/components/forms";
-import { Chain, History, Status } from "@/components/ui";
+import { Chain, Crumbs, DocTitle, History, Status, Steps } from "@/components/ui";
 import { getDb, invoices, items, parties, purchaseLines, purchaseOrders, salesOrders, users } from "@/db";
 import { count, showDate, taka } from "@/lib/format";
 import { can } from "@/lib/permissions";
@@ -21,8 +21,11 @@ export default async function Purchase({ params }: { params: Promise<{ id: strin
   const [bill] = await db.select().from(invoices).where(eq(invoices.purchaseOrderId, id));
   return (
     <>
-      <article className="sheet k-purchase">
-        <div className="sheet-top"><div><p>Purchase order</p><h1 className="docno">{p.no}</h1></div><Status value={p.status} as={p.status === "draft" ? "Needs approval" : undefined} /></div>
+      <Crumbs href="/purchasing" label="Purchase orders" here={p.no} />
+      <div className="cols">
+      <article className="sheet">
+        <div className="sheet-top"><DocTitle kind="purchase" type="Purchase order" no={p.no} /><Status value={p.status === "draft" ? "pending" : p.status} as={p.status === "draft" ? "Needs approval" : undefined} /></div>
+        {p.status !== "cancelled" && <Steps names={["Created", "Approved", "Received"]} done={{ draft: 1, approved: 2, received: 3 }[p.status]} />}
         <dl className="facts">
           <div><dt>Supplier</dt><dd>{supplier.name}</dd><dd className="muted small">{supplier.city}, {supplier.phone}</dd></div>
           <div><dt>Created</dt><dd>{showDate(p.createdAt)} by {by}</dd></div>
@@ -39,11 +42,14 @@ export default async function Purchase({ params }: { params: Promise<{ id: strin
           {p.status === "approved" && can(user, "purchasing.receive") && <StepButton name="receivePurchase" id={id} label="Receive goods" />}
         </div>
       </article>
+      <div className="side">
       <Chain title="Connected papers" links={[
         ...(so ? [{ kind: "sales" as const, no: so.no, href: `/sales/${so.id}`, what: `Needed for an order promised ${showDate(so.dueDate)}`, status: so.status }] : []),
-        ...(bill ? [{ kind: "money" as const, no: bill.no, href: "/money", what: `Bill for ${taka(bill.total)}`, status: bill.paid === bill.total ? "paid" : `${taka(bill.total - bill.paid)} open` }] : []),
+        ...(bill ? [{ kind: "money" as const, no: bill.no, href: "/money", what: `Bill for ${taka(bill.total)}`, status: bill.paid === bill.total ? "paid" : "open" }] : []),
       ]} />
       <History rows={await historyOf(p.no)} />
+      </div>
+      </div>
     </>
   );
 }

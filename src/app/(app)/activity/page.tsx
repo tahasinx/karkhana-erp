@@ -11,8 +11,8 @@ export default async function Activity() {
   return (
     <>
       <Head title="Activity">Everything anyone has done, newest first. This record cannot be edited or deleted.</Head>
-      <div className="scroll"><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Document</th></tr></thead>
-        <tbody>{rows.map(({ a, name }) => <tr key={a.id}><td className="date">{showTime(a.createdAt)}</td><td>{name}</td><td>{a.action}</td><td>{a.docNo}</td></tr>)}</tbody></table></div>
+      <section><div className="scroll framed"><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Document</th></tr></thead>
+        <tbody>{rows.map(({ a, name }) => <tr key={a.id}><td className="date">{showTime(a.createdAt)}</td><td>{name}</td><td>{a.action}</td><td>{a.docNo}</td></tr>)}</tbody></table></div></section>
     </>
   );
 }

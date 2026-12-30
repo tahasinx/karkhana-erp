@@ -1,4 +1,5 @@
 import { asc, desc, eq } from "drizzle-orm";
+import { Plus } from "lucide-react";
 import { requestLeave, runPayroll } from "@/app/actions";
 import { ActionForm, StepButton } from "@/components/forms";
 import { Empty, Head, Slip, Status } from "@/components/ui";
@@ -33,7 +34,7 @@ export default async function People() {
                 <strong>{name}</strong>, {l.reason.toLowerCase()}<br />{showDate(l.fromDate)} to {showDate(l.toDate)}, {l.paid ? "paid" : "unpaid"}
                 {l.status === "pending" && write ? <div className="acts" style={{ marginTop: ".5rem" }}><StepButton name="approveLeave" id={l.id} label="Approve" /><StepButton name="rejectLeave" id={l.id} label="Reject" quiet /></div> : <div><Status value={l.status} /></div>}
               </li>))}</ul>}
-            {write && <details><summary>Request leave</summary>
+            {write && <details><summary><Plus size={16} aria-hidden />Request leave</summary>
               <ActionForm action={requestLeave} label="Add request">
                 <label className="field"><span>Employee</span><select name="employee" required defaultValue=""><option value="" disabled>Choose</option>{staff.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
                 <div className="row"><label className="field"><span>First day</span><input type="date" name="from" required defaultValue={today} /></label><label className="field"><span>Last day</span><input type="date" name="to" required defaultValue={today} /></label></div>
@@ -43,8 +44,8 @@ export default async function People() {
             </details>}
           </section>
           <section><h2>Payroll</h2>
-            <table><tbody>{runs.map((r) => <tr key={r.id}><td><Slip kind="people" no={r.no} href={`/people/payroll/${r.id}`} /></td><td>{r.month}</td><td className="num">{taka(r.total)}</td><td className="num"><Status value={r.status} /></td></tr>)}</tbody></table>
-            {write && <details><summary>Run payroll</summary><ActionForm action={runPayroll} label="Run payroll" className="row"><label className="field"><span>Month</span><input type="month" name="month" required defaultValue={today.slice(0, 7)} max={today.slice(0, 7)} /></label></ActionForm></details>}
+            <table><tbody>{runs.map((r) => <tr key={r.id}><td><Slip kind="people" no={r.no} href={`/people/payroll/${r.id}`} /></td><td className="date">{r.month}</td><td className="num">{taka(r.total)}</td><td className="num"><Status value={r.status} /></td></tr>)}</tbody></table>
+            {write && <details><summary><Plus size={16} aria-hidden />Run payroll</summary><ActionForm action={runPayroll} label="Run payroll" className="row"><label className="field"><span>Month</span><input type="month" name="month" required defaultValue={today.slice(0, 7)} max={today.slice(0, 7)} /></label></ActionForm></details>}
           </section>
         </div>
       </div>
