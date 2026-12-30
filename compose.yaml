@@ -1,0 +1,23 @@
+# Local demo. Do not expose this setup to the internet: the password and secret are public.
+x-env: &env
+  DATABASE_URL: postgres://karkhana:karkhana@db:5432/karkhana
+  APP_SECRET: local-demo-secret-that-is-not-for-production
+  DEMO_MODE: "true"
+  INSECURE_COOKIES: "true"
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: karkhana, POSTGRES_PASSWORD: karkhana, POSTGRES_DB: karkhana }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U karkhana"], interval: 2s, retries: 20 }
+    volumes: ["data:/var/lib/postgresql/data"]
+  setup:
+    build: { context: ., target: tools }
+    command: sh -c "npm run db:migrate && npm run db:seed"
+    environment: *env
+    depends_on: { db: { condition: service_healthy } }
+  app:
+    build: { context: ., target: app }
+    environment: *env
+    ports: ["3000:3000"]
+    depends_on: { setup: { condition: service_completed_successfully } }
+volumes: { data: {} }
