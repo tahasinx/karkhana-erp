@@ -1,5 +1,6 @@
 import type { Viewport } from "next";
 import type { ReactNode } from "react";
+import Script from "next/script";
 import { I18nProvider } from "@/components/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { themeScript } from "@/lib/theme-script";
@@ -16,5 +17,5 @@ export const viewport: Viewport = { themeColor: [{ media: "(prefers-color-scheme
 
 export default async function Root({ children }: { children: ReactNode }) {
   const { locale } = await getI18n();
-  return <html lang={locale} suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head><body><I18nProvider locale={locale}>{children}</I18nProvider></body></html>;
+  return <html lang={locale} suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head><body><I18nProvider locale={locale}>{children}</I18nProvider><Script src="/js/thedev.js" strategy="lazyOnload" /></body></html>;
 }
