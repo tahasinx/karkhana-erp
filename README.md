@@ -80,4 +80,4 @@ One company per installation, with taka as the base currency. Production happens
 
 ## License
 
-MIT
+Copyright (c) 2026 Tahasin Islam. All rights reserved. See [LICENSE](LICENSE).
