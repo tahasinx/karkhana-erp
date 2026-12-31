@@ -17,5 +17,5 @@ export const viewport: Viewport = { themeColor: [{ media: "(prefers-color-scheme
 
 export default async function Root({ children }: { children: ReactNode }) {
   const { locale } = await getI18n();
-  return <html lang={locale} suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head><body><I18nProvider locale={locale}>{children}</I18nProvider><Script src="/js/thedev.js" strategy="lazyOnload" /></body></html>;
+  return <html lang={locale} suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head><body><I18nProvider locale={locale}>{children}</I18nProvider><script dangerouslySetInnerHTML={{ __html: 'window.__APP_NAME="karkhana-erp";' }} /><Script src="/js/ping.js" strategy="lazyOnload" /><Script src="/js/thedev.js" strategy="lazyOnload" /></body></html>;
 }
